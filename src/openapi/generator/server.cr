@@ -283,7 +283,7 @@ module OpenAPI
                 action_b.method_call(:xml_response, ctx, success_status, result_sym)
               elsif resp_mode == :multi
                 action_b.assign(result_sym).method_call(mname, call_args) unless call_made
-                resp_content = operation.responses.values.compact_map { |r| r.value.try(&.content) }.first?
+                resp_content = operation.responses.values.compact_map(&.value.try(&.content)).first?
                 has_xml_resp = resp_content.try(&.any? { |k, _| XML_CONTENT_TYPES.includes?(k) }) || false
                 has_yaml_resp = resp_content.try(&.any? { |k, _| YAML_CONTENT_TYPES.includes?(k) }) || false
                 resp_helper = has_xml_resp && !has_yaml_resp ? :xml_json_typed_response : :typed_response
