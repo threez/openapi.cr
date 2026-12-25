@@ -124,6 +124,30 @@ def list_pets(limit : Int32? = nil) : Petstore::Pets
 end
 ```
 
+### Extending a server handler
+
+A handler class can override these methods without a change to the generated file:
+
+- `around_action(operation, context, &)`: wraps every operation: authentication, logging, timing
+- `prepare_body(ctx, type, body)`: changes the text of a request body before it is parsed as `type`
+
+The operations get typed arguments and no HTTP context. `OpenAPI::Server::RequestState(T)` hands them a value that
+`around_action` found out:
+
+```crystal
+class PetHandler < Petstore::Handler
+  include OpenAPI::Server::RequestState(User)
+
+  def around_action(operation : Symbol, context, & : -> Nil) : Nil
+    with_request_state(authenticate(context.request)) { yield }
+  end
+
+  def list_pets(limit : Int32? = nil)
+    pets_of(request_state)
+  end
+end
+```
+
 ## Customisation via Hooks
 
 Pass a `Hooks` subclass to override any part of the type-generation pipeline:
@@ -209,6 +233,7 @@ Design rationale is documented in [`doc/adr/`](doc/adr/):
 - [008](doc/adr/008-redocly-extensions-for-type-generation.md) Redocly extensions for type generation
 - [009](doc/adr/009-extensible-enum-type-generation.md) Extensible enum type generation
 - [010](doc/adr/010-runtime-validation-for-generated-types.md) Runtime validation for generated types
+- [014](doc/adr/014-body-hook-and-request-state.md) Body hook and request state for server handlers
 
 ## Contributing
 

@@ -1,4 +1,5 @@
 require "./helpers"
+require "./request_state"
 
 module OpenAPI
   module Server
