@@ -128,10 +128,8 @@ end
 
 A handler class can override these methods without a change to the generated file:
 
-| Method | Use |
-|---|---|
-| `around_action(operation, context, &)` | wraps every operation: authentication, logging, timing |
-| `prepare_body(ctx, type, body)` | changes the text of a request body before it is parsed as `type` |
+- `around_action(operation, context, &)`: wraps every operation: authentication, logging, timing
+- `prepare_body(ctx, type, body)`: changes the text of a request body before it is parsed as `type`
 
 The operations get typed arguments and no HTTP context. `OpenAPI::Server::RequestState(T)` hands them a value that
 `around_action` found out:

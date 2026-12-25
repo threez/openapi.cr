@@ -7,6 +7,11 @@ tagged via `make tag`).
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-25
+
+- Server handlers: `prepare_body` changes the text of a request body before it is parsed.
+- Server handlers: `OpenAPI::Server::RequestState(T)` hands operations a value that `around_action` found out (e.g. the authenticated user).
+
 ## [0.1.3] - 2026-10-11
 
 - Upgraded `ameba` dev dependency from `~> 1.6.0` to `~> 1.7.0`.
