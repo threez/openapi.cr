@@ -66,14 +66,26 @@ module OpenAPI
         end
       end
 
+      # The text of a request body before it is parsed as *type*. Override it to accept what the
+      # specification does not say but clients send, e.g. `null` for an empty list, or to read a
+      # field from the path. *type* tells which schema the body is for; the `Content-Type` header
+      # tells the format. Not called for multipart and binary bodies.
+      private def prepare_body(ctx, type : T.class, body : String) : String forall T
+        body
+      end
+
+      private def read_body(ctx, type : T.class) : String forall T
+        prepare_body(ctx, type, ctx.request.body.try(&.gets_to_end) || "")
+      end
+
       private def parse_json_body(ctx, type : T.class) : T forall T
-        result = T.from_json(ctx.request.body.try(&.gets_to_end) || "")
+        result = T.from_json(read_body(ctx, type))
         result.strip_read_only! if result.responds_to?(:strip_read_only!)
         result
       end
 
       private def parse_xml_body(ctx, type : T.class) : T forall T
-        result = T.from_xml(ctx.request.body.try(&.gets_to_end) || "")
+        result = T.from_xml(read_body(ctx, type))
         result.strip_read_only! if result.responds_to?(:strip_read_only!)
         result
       end
@@ -83,7 +95,7 @@ module OpenAPI
       # used when Content-Type includes "yaml" but not "json"; form is used when
       # Content-Type includes "x-www-form-urlencoded".
       private def parse_body(ctx, type : T.class) : T forall T
-        raw = ctx.request.body.try(&.gets_to_end) || ""
+        raw = read_body(ctx, type)
         ct = ctx.request.headers["Content-Type"]?
         result = if ct && ct.includes?("yaml") && !ct.includes?("json")
                    T.from_yaml(raw)
@@ -99,7 +111,7 @@ module OpenAPI
       # Parses the request body as JSON (default) or XML depending on Content-Type.
       # Used for operations that support JSON and XML but not YAML or form encoding.
       private def xml_json_parse_body(ctx, type : T.class) : T forall T
-        raw = ctx.request.body.try(&.gets_to_end) || ""
+        raw = read_body(ctx, type)
         ct = ctx.request.headers["Content-Type"]?
         result = if ct && ct.includes?("xml")
                    T.from_xml(raw)
@@ -111,7 +123,7 @@ module OpenAPI
       end
 
       private def parse_form_body(ctx, type : T.class) : T forall T
-        result = T.from_form_params(HTTP::Params.parse(ctx.request.body.try(&.gets_to_end) || ""))
+        result = T.from_form_params(HTTP::Params.parse(read_body(ctx, type)))
         result.strip_read_only! if result.responds_to?(:strip_read_only!)
         result
       end
