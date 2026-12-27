@@ -132,7 +132,39 @@ module OpenAPI
             end
           end
 
-          results.sort_by { |cs| {KIND_ORDER[cs.kind], cs.name} }
+          parents_first(results.sort_by { |cs| {KIND_ORDER[cs.kind], cs.name} })
+        end
+
+        # Name of the schema that the class of *schema* inherits from.
+        private def self.parent_name(schema : Model::Schema) : String?
+          refs, inlines = (schema.all_of || return).partition(&.ref?)
+          return if refs.size != 1 || inlines.empty?
+          refs.first.ref.try { |ref| TypeMapper.ref_name(ref) }
+        end
+
+        # Crystal needs a superclass to be a class and to be defined before its
+        # subclasses.
+        private def self.parents_first(sorted : Array(ClassifiedSchema)) : Array(ClassifiedSchema)
+          parents = sorted.compact_map { |cs| parent_name(cs.schema) if cs.kind.class? }.to_set
+          return sorted if parents.empty?
+
+          schemas = sorted.map do |cs|
+            next cs unless cs.kind.struct? && parents.includes?(TypeMapper.ref_name(cs.name))
+            ClassifiedSchema.new(cs.name, cs.schema, SchemaKind::Class, cs.source)
+          end
+          by_name = schemas.to_h { |cs| {TypeMapper.ref_name(cs.name), cs} }
+          result = [] of ClassifiedSchema
+          seen = Set(String).new
+          schemas.each do |cs|
+            chain = [] of ClassifiedSchema
+            current = cs
+            while current && seen.add?(current.name)
+              chain << current
+              current = current.kind.class? ? parent_name(current.schema).try { |name| by_name[name]? } : nil
+            end
+            result.concat(chain.reverse!)
+          end
+          result
         end
 
         private def self.classify(name : String, schema : Model::Schema, hooks : Hooks) : SchemaKind

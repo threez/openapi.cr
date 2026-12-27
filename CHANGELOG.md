@@ -24,6 +24,7 @@ tagged via `make tag`).
 - Types compile with defaults for `date-time`, `date`, `uuid` and `uri` properties, with arrays of `uuid` or `uri`, and with `multipleOf`, `uniqueItems`, `minProperties`, `maxProperties` or a boolean `enum` as the only constraint.
 - Properties with `format: date` are read and written as a date (`2026-12-27`). Reading raised an error, writing sent a `date-time`.
 - An optional property with an `enum` of booleans is valid when it is missing.
+- A class that inherits by `allOf` compiles when its parent has only required properties or a name that sorts after its own.
 
 ## [0.1.8] - 2026-12-25
 

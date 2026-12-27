@@ -90,6 +90,19 @@ components:
       type: object
       properties:
         n: {type: integer, multipleOf: 2}
+    Page:
+      type: object
+      required: [offset]
+      properties:
+        offset: {type: integer}
+    Middle:
+      allOf:
+        - {$ref: "#/components/schemas/Page"}
+        - {type: object, properties: {middle: {type: string}}}
+    Animals:
+      allOf:
+        - {$ref: "#/components/schemas/Middle"}
+        - {type: object, properties: {items: {type: array, items: {type: string}}}}
     Consent:
       type: object
       properties:

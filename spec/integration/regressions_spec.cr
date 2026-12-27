@@ -139,6 +139,13 @@ describe "Generated code regressions" do
     Regressions::Even.from_json(%({"n":3})).valid?.size.should eq(1)
   end
 
+  it "inherits from a schema that would be a struct and sorts after it" do
+    value = Regressions::Animals.from_json(%({"offset":2,"middle":"m","items":["cat"]}))
+    value.should be_a(Regressions::Page)
+    value.offset.should eq(2)
+    value.items.should eq(["cat"])
+  end
+
   it "accepts a missing optional property with an enum of booleans" do
     Regressions::Consent.from_json("{}").valid?.should be_empty
     Regressions::Consent.from_json(%({"accepted":false})).valid?.size.should eq(1)
