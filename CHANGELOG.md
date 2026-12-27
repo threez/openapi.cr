@@ -7,6 +7,11 @@ tagged via `make tag`).
 
 ## [Unreleased]
 
+- Fixed enum properties: inside an object or array an `openapi_enum` was read by its member name instead of its wire value. Integer enums and values such as `1.0` or `a/b` could not be read at all.
+- Fixed the wire value of mixed-case enum values: `Active` was sent as `active`. Generate your code again to get this fix.
+- `from_wire` and `from_yaml` of an enum take quotes in the text literally.
+- `openapi_extensible_enum` accepts values that start with a digit (the predicate of `1.0` is `v1_0?`).
+
 ## [0.1.8] - 2026-12-25
 
 - Server handlers: `prepare_body` changes the text of a request body before it is parsed.

@@ -32,9 +32,44 @@ module EnumMacroSpec
     TCP
     Http = "http"
   end
+
+  openapi_enum Awkward, yaml: true do
+    Version = "1.0"
+    Quoted  = "say \"hi\""
+  end
+
+  openapi_extensible_enum Versions do
+    V1_0 = "1.0"
+  end
+
+  class Holder
+    include JSON::Serializable
+    getter awkward : Awkward?
+    getter priority : Priority?
+    getter status : Status?
+  end
 end
 
 describe "openapi_enum" do
+  it "deserialises wire values inside objects and arrays" do
+    holder = EnumMacroSpec::Holder.from_json(%({"awkward":"1.0","priority":2,"status":"active"}))
+    holder.awkward.should eq(EnumMacroSpec::Awkward::Version)
+    holder.priority.should eq(EnumMacroSpec::Priority::High)
+    holder.status.should eq(EnumMacroSpec::Status::Active)
+    Array(EnumMacroSpec::Priority).from_json("[1]").should eq([EnumMacroSpec::Priority::Low])
+    expect_raises(JSON::ParseException, /Unknown Status/) { EnumMacroSpec::Holder.from_json(%({"status":"x"})) }
+  end
+
+  it "takes wire strings with quotes literally" do
+    EnumMacroSpec::Awkward.from_wire(%(say "hi")).should eq(EnumMacroSpec::Awkward::Quoted)
+    EnumMacroSpec::Awkward.from_yaml(%('say "hi"')).should eq(EnumMacroSpec::Awkward::Quoted)
+    expect_raises(JSON::ParseException, /Unknown Awkward/) { EnumMacroSpec::Awkward.from_wire(%(1.0", "x)) }
+  end
+
+  it "prefixes predicates of values that start with a digit" do
+    EnumMacroSpec::Versions::V1_0.v1_0?.should be_true
+  end
+
   it "deserialises a string enum from JSON" do
     pull = JSON::PullParser.new(%("active"))
     EnumMacroSpec::Status.from_json(pull).should eq(EnumMacroSpec::Status::Active)

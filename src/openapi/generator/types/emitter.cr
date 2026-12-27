@@ -117,7 +117,7 @@ module OpenAPI
                 emit_description(d, eb)
               end
               if is_string_enum
-                eb.line(wire == cv ? cv : "#{cv} = #{wire.inspect}")
+                eb.line(bare_member?(wire, cv) ? cv : "#{cv} = #{wire.inspect}")
               else
                 eb.line("#{cv} = #{wire}")
               end
@@ -146,10 +146,16 @@ module OpenAPI
               if (d = enum_descs.try(&.[wire]?)) && !d.empty?
                 emit_description(d, eb)
               end
-              eb.line(wire == cv ? cv : "#{cv} = #{wire.inspect}")
+              eb.line(bare_member?(wire, cv) ? cv : "#{cv} = #{wire.inspect}")
             end
           end
           b.blank
+        end
+
+        # The enum macros take a member without a value as its own wire value only
+        # when it is all upper case; they downcase any other.
+        private def bare_member?(wire : String, member : String) : Bool
+          wire == member && wire == wire.upcase
         end
 
         private def bool_enum?(values : Array(JSON::Any)) : Bool
