@@ -272,7 +272,11 @@ module OpenAPI
                 action_b.assign("#{ctx}.response.status_code", success_status)
               elsif response_type == "IO::Memory"
                 action_b.assign(result_sym).method_call(mname, call_args) unless call_made
-                action_b.method_call(:raw_response, ctx, success_status, result_sym)
+                if content_type = raw_response_content_type(operation)
+                  action_b.method_call(:raw_response, ctx, success_status, result_sym, content_type.inspect)
+                else
+                  action_b.method_call(:raw_response, ctx, success_status, result_sym)
+                end
               elsif resp_mode == :yaml_only
                 action_b.assign(result_sym).method_call(mname, call_args) unless call_made
                 action_b.method_call(:yaml_response, ctx, success_status, result_sym)
@@ -632,6 +636,17 @@ module OpenAPI
       private def request_body_content_mode(operation : Model::Operation) : Symbol
         content = operation.request_body.try(&.value).try(&.content)
         content_mode(content)
+      end
+
+      # The declared media type of a raw response; nil for the default of
+      # `raw_response` or when the document only names a range such as `*/*`.
+      private def raw_response_content_type(operation : Model::Operation) : String?
+        resp_or_ref =
+          operation.responses["200"]? ||
+            operation.responses["201"]? ||
+            operation.responses.find { |k, _| k.starts_with?("2") }.try(&.last)
+        type = resp_or_ref.try(&.value).try(&.content).try(&.first_key?)
+        type unless type.nil? || type == "text/plain" || type.includes?('*')
       end
 
       private def response_content_mode(operation : Model::Operation) : Symbol

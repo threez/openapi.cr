@@ -19,6 +19,8 @@ tagged via `make tag`).
 - A boolean query parameter with the default `true` can be set to `false`, and defaults of enum parameters are applied.
 - Mux handlers accept path parameters with a dash in their name.
 - Handlers have a `validate_..._params` method for constraints of path-level parameters.
+- Handlers send binary and other raw responses with their declared media type instead of `text/plain`.
+- `openapi_union` reads a union with a discriminator from a multipart body.
 
 ## [0.1.8] - 2026-12-25
 
