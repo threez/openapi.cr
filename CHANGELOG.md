@@ -25,6 +25,7 @@ tagged via `make tag`).
 - Properties with `format: date` are read and written as a date (`2026-12-27`). Reading raised an error, writing sent a `date-time`.
 - An optional property with an `enum` of booleans is valid when it is missing.
 - A class that inherits by `allOf` compiles when its parent has only required properties or a name that sorts after its own.
+- Enum values without letters or digits, such as `*`, get a valid member name (`V_`).
 
 ## [0.1.8] - 2026-12-25
 

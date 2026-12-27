@@ -78,7 +78,7 @@ components:
     Enums:
       type: object
       properties:
-        state: {type: string, enum: [Active, Low, BIG, "1.0", "a/b"]}
+        state: {type: string, enum: [Active, Low, BIG, "1.0", "a/b", "*"], default: "*"}
         level: {type: integer, enum: [1, 2]}
         protocol: {type: string, x-extensible-enum: [Active, "1.0"]}
     Lists:

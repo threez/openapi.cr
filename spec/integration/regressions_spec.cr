@@ -126,7 +126,7 @@ describe "Generated code regressions" do
   end
 
   it "round-trips enum properties by their wire value" do
-    ["Active", "Low", "BIG", "1.0", "a/b"].each do |wire|
+    ["Active", "Low", "BIG", "1.0", "a/b", "*"].each do |wire|
       json = {state: wire, level: 2, protocol: "1.0"}.to_json
       Regressions::Enums.from_json(json).to_json.should eq(json)
     end

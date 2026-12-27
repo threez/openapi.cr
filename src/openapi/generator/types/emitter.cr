@@ -173,6 +173,7 @@ module OpenAPI
                           end
             crystal_val = "V#{crystal_val}" if crystal_val.empty?
             crystal_val = crystal_val[0].upcase.to_s + crystal_val[1..] unless crystal_val[0]?.try(&.ascii_uppercase?)
+            crystal_val = "V#{crystal_val}" if crystal_val.starts_with?('_')
             base = crystal_val
             i = 2
             while wire_to_crystal.values.includes?(crystal_val)
@@ -579,6 +580,7 @@ module OpenAPI
                          NameInflector.pascal_case(NameInflector.safe_identifier(raw))
                        end
               member = member[0].upcase.to_s + member[1..] unless member[0]?.try(&.ascii_uppercase?)
+              member = "V#{member}" if member.starts_with?('_')
               "#{crystal_type}::#{member}"
             end
           when Bool    then raw.to_s
