@@ -52,6 +52,14 @@ module OpenAPI
         k[0].to_i?.try { |d| d * 100 }
       end
 
+      # The schema of a parameter; a `$ref` is followed into the components.
+      private def param_schema(or_ref : Model::OrRef(Model::Schema)?) : Model::Schema?
+        return unless or_ref
+        or_ref.value || or_ref.ref.try do |r|
+          @doc.try(&.components).try(&.schemas).try(&.[r.split("/").last]?).try(&.value)
+        end
+      end
+
       private def schema_has_constraints?(or_ref : Model::OrRef(Model::Schema)?) : Bool
         s = or_ref.try(&.value) || return false
         !s.minimum.nil? || !s.maximum.nil? || !s.min_length.nil? || !s.max_length.nil? ||

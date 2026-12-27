@@ -29,7 +29,12 @@ module OpenAPI
       end
 
       private def query_bool(env, name : String, default : Bool? = nil) : Bool?
-        env.params.query[name]?.try { |v| v == "true" } || default
+        value = env.params.query[name]?
+        value.nil? ? default : value == "true"
+      end
+
+      private def query_uuid(env, name : String, default : UUID? = nil) : UUID?
+        env.params.query[name]?.try { |v| UUID.parse?(v) } || default
       end
 
       # Returns all values for repeated keys (OAS `style: form, explode: true`).
@@ -47,20 +52,24 @@ module OpenAPI
         env.params.url[name]
       end
 
-      private def path_int32(env, name : String) : Int32?
-        env.params.url[name]?.try(&.to_i32?)
+      private def path_int32(env, name : String) : Int32
+        env.params.url[name].to_i32
       end
 
-      private def path_int64(env, name : String) : Int64?
-        env.params.url[name]?.try(&.to_i64?)
+      private def path_int64(env, name : String) : Int64
+        env.params.url[name].to_i64
       end
 
-      private def path_float32(env, name : String) : Float32?
-        env.params.url[name]?.try(&.to_f32?)
+      private def path_float32(env, name : String) : Float32
+        env.params.url[name].to_f32
       end
 
-      private def path_float64(env, name : String) : Float64?
-        env.params.url[name]?.try(&.to_f64?)
+      private def path_float64(env, name : String) : Float64
+        env.params.url[name].to_f64
+      end
+
+      private def path_uuid(env, name : String) : UUID
+        UUID.new(env.params.url[name])
       end
     end
   end
