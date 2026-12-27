@@ -112,7 +112,7 @@ module OpenAPI
         end
 
         if summary = operation.summary
-          b.comment(summary)
+          emit_text(summary, b)
           if desc = operation.description.presence
             b.blank_comment
             desc.each_line { |line| b.comment(line.chomp) }

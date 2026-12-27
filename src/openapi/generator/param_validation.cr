@@ -129,6 +129,14 @@ module OpenAPI
         end
       end
 
+      # A Crystal expression for the regular expression *pattern*. In a literal
+      # `#{` would be interpolated.
+      # :nodoc:
+      def self.regex_expr(pattern : String) : String
+        return "Regex.new(#{pattern.inspect})" if pattern.includes?("\#{") || pattern.includes?("\\\\/") || pattern.includes?('\n')
+        "/#{pattern.gsub(/(?<!\\)\//, "\\/")}/"
+      end
+
       private def emit_param_constraint_calls(
         s : Model::Schema,
         field_name : String,
@@ -142,8 +150,7 @@ module OpenAPI
           b.line("validate_max_length errors, #{field_name.inspect}, #{crystal_name}, #{max_length}")
         end
         if pattern = s.pattern
-          safe_pattern = pattern.gsub(/(?<!\\)\//, "\\/")
-          b.line("validate_pattern errors, #{field_name.inspect}, #{crystal_name}, /#{safe_pattern}/, #{pattern.inspect}")
+          b.line("validate_pattern errors, #{field_name.inspect}, #{crystal_name}, #{ParamValidation.regex_expr(pattern)}, #{pattern.inspect}")
         end
         if minimum = s.minimum
           excl = s.exclusive_minimum ? ", true" : ""

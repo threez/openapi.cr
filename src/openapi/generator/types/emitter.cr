@@ -88,7 +88,7 @@ module OpenAPI
 
           ap_key_name = schema.additional_properties.try(&.schema).try(&.value).try(&.x_additional_properties_name)
           emit_description(schema, b)
-          b.comment("Keys: #{ap_key_name}") if ap_key_name
+          b.comment("Keys: #{ap_key_name.gsub(/\s+/, " ")}") if ap_key_name
           b.type_alias(crystal_name, crystal_type)
           b.blank
         end
@@ -378,7 +378,7 @@ module OpenAPI
           if hash_type = TypeMapper.additional_properties_hash_type(schema)
             ap_key_name = schema.additional_properties.try(&.schema).try(&.value).try(&.x_additional_properties_name)
             emit_description(schema, b)
-            b.comment("Keys: #{ap_key_name}") if ap_key_name
+            b.comment("Keys: #{ap_key_name.gsub(/\s+/, " ")}") if ap_key_name
             b.type_alias(crystal_name, hash_type)
             b.blank
             return
@@ -498,7 +498,7 @@ module OpenAPI
           ap_key_name = prop_schema.try do |s|
             s.additional_properties.try(&.schema).try(&.value).try(&.x_additional_properties_name)
           end
-          b.comment("Keys: #{ap_key_name}") if ap_key_name
+          b.comment("Keys: #{ap_key_name.gsub(/\s+/, " ")}") if ap_key_name
 
           if prop_schema.try(&.format) == "byte" && @formats.includes?("json")
             json_parts = ["converter: OpenAPI::Converter::Base64"]
@@ -700,8 +700,7 @@ module OpenAPI
                 mb.line("validate_max_length errors, #{prop_name.inspect}, @#{crystal_prop}, #{max_length}")
               end
               if pattern = schema.pattern
-                safe_pattern = pattern.gsub(/(?<!\\)\//, "\\/")
-                mb.line("validate_pattern errors, #{prop_name.inspect}, @#{crystal_prop}, /#{safe_pattern}/, #{pattern.inspect}")
+                mb.line("validate_pattern errors, #{prop_name.inspect}, @#{crystal_prop}, #{ParamValidation.regex_expr(pattern)}, #{pattern.inspect}")
               end
               if minimum = schema.minimum
                 min_lit = minimum == minimum.floor ? minimum.to_i64.to_s : minimum.to_s

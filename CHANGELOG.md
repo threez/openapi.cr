@@ -11,6 +11,7 @@ tagged via `make tag`).
 - Fixed the wire value of mixed-case enum values: `Active` was sent as `active`. Generate your code again to get this fix.
 - `from_wire` and `from_yaml` of an enum take quotes in the text literally.
 - `openapi_extensible_enum` accepts values that start with a digit (the predicate of `1.0` is `v1_0?`).
+- **Security:** a line break in a title or summary, or `#{...}` in a `pattern`, no longer ends up as code in the generated files.
 
 ## [0.1.8] - 2026-12-25
 

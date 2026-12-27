@@ -103,7 +103,7 @@ module OpenAPI
         b : Crystina::Builder,
       ) : Nil
         if summary = operation.summary
-          b.comment(summary)
+          emit_text(summary, b)
           if desc = operation.description.presence
             b.blank_comment
             desc.each_line { |line| b.comment(line.chomp) }
@@ -447,9 +447,9 @@ module OpenAPI
         end
         parts << "minLength: #{s.min_length}" if s.min_length
         parts << "maxLength: #{s.max_length}" if s.max_length
-        parts << "pattern: /#{s.pattern}/" if s.pattern
+        parts << "pattern: /#{s.pattern.try(&.gsub(/\s+/, " "))}/" if s.pattern
         if enum_vals = s.enum_values.try(&.as_a?)
-          parts << "one of: #{enum_vals.map(&.raw.to_s).join(", ")}"
+          parts << "one of: #{enum_vals.map(&.raw.to_s.gsub(/\s+/, " ")).join(", ")}"
         end
         parts.join(", ")
       end
