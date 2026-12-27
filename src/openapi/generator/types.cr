@@ -137,6 +137,9 @@ module OpenAPI
         if props = schema.properties
           return true if props.any? { |_, r| r.value.try { |s| schema_uses_format?(s, format) } }
         end
+        if inner = schema.items.try(&.value) || schema.additional_properties.try(&.schema).try(&.value)
+          return true if schema_uses_format?(inner, format)
+        end
         if all_of = schema.all_of
           return true if all_of.any? { |r| r.value.try { |s| schema_uses_format?(s, format) } }
         end
@@ -176,6 +179,12 @@ module OpenAPI
           end
       end
 
+      # Other inline enums become a Crystal type and need no `validate_enum`.
+      private def bool_enum?(schema : Model::Schema) : Bool
+        values = schema.enum_values.try(&.as_a?) || return false
+        !values.empty? && values.all? { |v| !v.as_bool?.nil? }
+      end
+
       private def needs_validation?(schemas : Array(Types::ClassifiedSchema)) : Bool
         schemas.any? do |cs|
           next false unless cs.kind.struct? || cs.kind.class?
@@ -187,7 +196,9 @@ module OpenAPI
             !s.minimum.nil? || !s.maximum.nil? ||
               !s.min_length.nil? || !s.max_length.nil? ||
               !s.pattern.nil? || !s.min_items.nil? ||
-              !s.max_items.nil?
+              !s.max_items.nil? || !s.multiple_of.nil? ||
+              s.unique_items == true || bool_enum?(s) ||
+              !s.min_properties.nil? || !s.max_properties.nil?
           end
         end
       end

@@ -500,14 +500,21 @@ module OpenAPI
           end
           b.comment("Keys: #{ap_key_name.gsub(/\s+/, " ")}") if ap_key_name
 
-          if prop_schema.try(&.format) == "byte" && @formats.includes?("json")
-            json_parts = ["converter: OpenAPI::Converter::Base64"]
-            json_parts.unshift("key: #{name.inspect}") if name != crystal_prop
-            b.annotate("JSON::Field", json_parts.join(", "))
-          elsif name != crystal_prop
-            b.annotate("JSON::Field", "key: #{name.inspect}") if @formats.includes?("json")
-            b.annotate("YAML::Field", "key: #{name.inspect}") if @formats.includes?("yaml")
+          json_parts = [] of String
+          json_parts << "key: #{name.inspect}" if name != crystal_prop
+          yaml_parts = json_parts.dup
+          case prop_schema.try(&.format)
+          when "byte"
+            json_parts << "converter: OpenAPI::Converter::Base64"
+          when "date"
+            # `Time` itself reads and writes a full `date-time`.
+            if type_str.rchop('?') == "Time"
+              json_parts << %(converter: Time::Format.new("%F"))
+              yaml_parts << %(converter: Time::Format.new("%F"))
+            end
           end
+          b.annotate("JSON::Field", json_parts.join(", ")) if @formats.includes?("json") && !json_parts.empty?
+          b.annotate("YAML::Field", yaml_parts.join(", ")) if @formats.includes?("yaml") && !yaml_parts.empty?
 
           if @formats.includes?("xml")
             xml_meta = prop_schema.try(&.xml)
@@ -556,7 +563,14 @@ module OpenAPI
         private def crystal_literal(val : JSON::Any, crystal_type : String) : String?
           case raw = val.raw
           when String
-            if PRIMITIVE_CRYSTAL_TYPES.includes?(crystal_type)
+            case crystal_type
+            when "Time"
+              raw.size == 10 ? "Time.parse_utc(#{raw.inspect}, \"%F\")" : "Time.parse_rfc3339(#{raw.inspect})"
+            when "UUID"      then "UUID.new(#{raw.inspect})"
+            when "URI"       then "URI.parse(#{raw.inspect})"
+            when "JSON::Any" then "JSON::Any.new(#{raw.inspect})"
+            when "Bytes"     then nil
+            when .in?(PRIMITIVE_CRYSTAL_TYPES)
               raw.inspect
             else
               member = if raw.chars.select(&.letter?).all?(&.uppercase?)

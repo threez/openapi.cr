@@ -21,6 +21,9 @@ tagged via `make tag`).
 - Handlers have a `validate_..._params` method for constraints of path-level parameters.
 - Handlers send binary and other raw responses with their declared media type instead of `text/plain`.
 - `openapi_union` reads a union with a discriminator from a multipart body.
+- Types compile with defaults for `date-time`, `date`, `uuid` and `uri` properties, with arrays of `uuid` or `uri`, and with `multipleOf`, `uniqueItems`, `minProperties`, `maxProperties` or a boolean `enum` as the only constraint.
+- Properties with `format: date` are read and written as a date (`2026-12-27`). Reading raised an error, writing sent a `date-time`.
+- An optional property with an `enum` of booleans is valid when it is missing.
 
 ## [0.1.8] - 2026-12-25
 
