@@ -426,19 +426,16 @@ module OpenAPI
         candidates = operation.responses.select { |k, _| k == "default" || !k.starts_with?("2") }.to_a
         candidates.sort_by! { |k, _| k }
         candidates.each do |status_key, resp_or_ref|
-          type_name = if resp_ref = resp_or_ref.ref
-                        resp_ref.split("/").last
-                      else
-                        response = resp_or_ref.value || next
-                        content = response.content || next
-                        key = pick_content_key(content) || next
-                        schema_or_ref = content[key]?.try(&.schema) || next
-                        if ref = schema_or_ref.ref
-                          TypeMapper.ref_name(ref)
-                        elsif (s = schema_or_ref.value) && s.type == "object" && s.properties
-                          NameInflector.operation_error_type_name(
-                            operation.operation_id, http_method, path_template, status_key)
-                        end
+          response = resolve_response(resp_or_ref) || next
+          content = response.content || next
+          key = pick_content_key(content) || next
+          schema_or_ref = content[key]?.try(&.schema) || next
+          type_name = if ref = schema_or_ref.ref
+                        # A shared response has its own class, see `Types::Collector`.
+                        TypeMapper.ref_name(resp_or_ref.ref || ref)
+                      elsif (s = schema_or_ref.value) && s.type == "object" && s.properties
+                        NameInflector.operation_error_type_name(
+                          operation.operation_id, http_method, path_template, status_key)
                       end
           next unless type_name
           if status_key == "default"

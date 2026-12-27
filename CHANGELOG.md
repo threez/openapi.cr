@@ -12,6 +12,7 @@ tagged via `make tag`).
 - `from_wire` and `from_yaml` of an enum take quotes in the text literally.
 - `openapi_extensible_enum` accepts values that start with a digit (the predicate of `1.0` is `v1_0?`).
 - **Security:** a line break in a title or summary, or `#{...}` in a `pattern`, no longer ends up as code in the generated files.
+- Error responses declared with `$ref: "#/components/responses/..."` compile when the response has no body, an inline schema or a name such as `not_found`.
 
 ## [0.1.8] - 2026-12-25
 
