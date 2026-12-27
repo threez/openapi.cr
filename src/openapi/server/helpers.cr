@@ -1,5 +1,7 @@
 require "http/headers"
 require "http/formdata"
+require "uri"
+require "uuid"
 
 module OpenAPI
   module Server
@@ -174,6 +176,10 @@ module OpenAPI
         ctx.request.headers[name]?.try { |v| v == "true" }
       end
 
+      private def header_uuid(ctx, name : String) : UUID?
+        ctx.request.headers[name]?.try { |v| UUID.parse?(v) }
+      end
+
       private def cookie_string(ctx, name : String) : String?
         ctx.request.cookies[name]?.try(&.value)
       end
@@ -196,6 +202,15 @@ module OpenAPI
 
       private def cookie_bool(ctx, name : String) : Bool?
         ctx.request.cookies[name]?.try(&.value).try { |v| v == "true" }
+      end
+
+      private def cookie_uuid(ctx, name : String) : UUID?
+        ctx.request.cookies[name]?.try(&.value).try { |v| UUID.parse?(v) }
+      end
+
+      # Parses a `date-time` or `date` parameter.
+      private def parse_time(value : String) : Time
+        value.size == 10 ? Time.parse_utc(value, "%F") : Time.parse_rfc3339(value)
       end
     end
   end

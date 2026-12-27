@@ -85,6 +85,22 @@ macro openapi_enum(name, json = true, yaml = false, xml = false, form = nil, mul
       end
     end
 
+    # `JSON::Serializable` and `Array.from_json` call `new`; without this they
+    # would get the member name based `Enum.new` of the standard library.
+    def self.new(pull : ::JSON::PullParser) : self
+      {% if is_int %}
+      from_json(pull)
+      {% else %}
+      value = pull.read_string
+      case value
+      {% for wire, member in mapping %}
+      when {{ wire }} then {{ member.id }}
+      {% end %}
+      else parse?(value) || pull.raise("Unknown {{ name.id }}: #{value}")
+      end
+      {% end %}
+    end
+
     def to_json(builder : ::JSON::Builder)
       (case self
       {% for wire, member in mapping %}
@@ -98,7 +114,7 @@ macro openapi_enum(name, json = true, yaml = false, xml = false, form = nil, mul
       {% if is_int %}
       from_json(::JSON::PullParser.new(s))
       {% else %}
-      from_json(::JSON::PullParser.new(%("#{s}")))
+      from_json(::JSON::PullParser.new(s.to_json))
       {% end %}
     end
     {% end %}
@@ -109,7 +125,7 @@ macro openapi_enum(name, json = true, yaml = false, xml = false, form = nil, mul
       {% if is_int %}
       from_json(::JSON::PullParser.new(node.value))
       {% else %}
-      from_json(::JSON::PullParser.new(%("#{node.value}")))
+      from_json(::JSON::PullParser.new(node.value.to_json))
       {% end %}
     end
 
@@ -163,6 +179,7 @@ macro openapi_extensible_enum(name, json = true, yaml = false, xml = false, form
 
     {% for wire, member in mapping %}
     {% pred = wire.downcase.gsub(/[^a-z0-9]+/, "_").gsub(/^_+/, "") %}
+    {% pred = "v" + pred if pred.empty? || pred =~ /^[0-9]/ %}
     def {{ pred.id }}? : Bool
       @value == {{ wire }}
     end

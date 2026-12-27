@@ -24,7 +24,7 @@ module OpenAPI
       end
 
       private def path_param_key(name : String) : String
-        ":#{name}"
+        name.matches?(/\A[a-zA-Z_][a-zA-Z0-9_]*\z/) ? ":#{name}" : ":#{name.inspect}"
       end
 
       private def before_action_context_type : String

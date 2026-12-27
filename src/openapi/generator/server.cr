@@ -103,7 +103,7 @@ module OpenAPI
         b : Crystina::Builder,
       ) : Nil
         if summary = operation.summary
-          b.comment(summary)
+          emit_text(summary, b)
           if desc = operation.description.presence
             b.blank_comment
             desc.each_line { |line| b.comment(line.chomp) }
@@ -199,8 +199,7 @@ module OpenAPI
               unless header_params.empty?
                 header_params.each do |p|
                   crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-                  helper = "header_#{param_helper_suffix(p.schema)}"
-                  action_b.assign(crystal_name, "#{helper}(#{ctx}, #{p.name.inspect})")
+                  emit_named_param_parse("header", p, crystal_name, action_b)
                 end
                 fields = header_params.map do |p|
                   crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
@@ -212,8 +211,7 @@ module OpenAPI
               unless cookie_params.empty?
                 cookie_params.each do |p|
                   crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-                  helper = "cookie_#{param_helper_suffix(p.schema)}"
-                  action_b.assign(crystal_name, "#{helper}(#{ctx}, #{p.name.inspect})")
+                  emit_named_param_parse("cookie", p, crystal_name, action_b)
                 end
                 fields = cookie_params.map do |p|
                   crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
@@ -274,7 +272,11 @@ module OpenAPI
                 action_b.assign("#{ctx}.response.status_code", success_status)
               elsif response_type == "IO::Memory"
                 action_b.assign(result_sym).method_call(mname, call_args) unless call_made
-                action_b.method_call(:raw_response, ctx, success_status, result_sym)
+                if content_type = raw_response_content_type(operation)
+                  action_b.method_call(:raw_response, ctx, success_status, result_sym, content_type.inspect)
+                else
+                  action_b.method_call(:raw_response, ctx, success_status, result_sym)
+                end
               elsif resp_mode == :yaml_only
                 action_b.assign(result_sym).method_call(mname, call_args) unless call_made
                 action_b.method_call(:yaml_response, ctx, success_status, result_sym)
@@ -313,9 +315,8 @@ module OpenAPI
         crystal_name : String,
         b : Crystina::Builder,
       ) : Nil
-        if string_enum_param?(param.schema)
-          enum_type = NameInflector.pascal_case(NameInflector.safe_identifier(param.name))
-          b.assign(crystal_name, "#{enum_type}.from_wire(path_string(#{context_var}, #{path_param_key(param.name)}))")
+        if conversion = string_conversion(param)
+          b.assign(crystal_name, conversion.sub("_s", "path_string(#{context_var}, #{path_param_key(param.name)})"))
         else
           helper = "path_#{param_helper_suffix(param.schema)}"
           b.assign(crystal_name, "#{helper}(#{context_var}, #{path_param_key(param.name)})")
@@ -327,20 +328,26 @@ module OpenAPI
         crystal_name : String,
         b : Crystina::Builder,
       ) : Nil
-        if string_enum_param?(param.schema)
-          enum_type = NameInflector.pascal_case(NameInflector.safe_identifier(param.name))
+        if conversion = string_conversion(param)
           args = "#{context_var}, #{param.name.inspect}"
-          b.assign(crystal_name, "query_string(#{args}).try { |s| #{enum_type}.from_wire(s) }")
+          if default_lit = param_default_literal(param.schema)
+            args += ", #{default_lit}"
+          end
+          b.assign(crystal_name, "query_string(#{args}).try { |_s| #{conversion} }")
         elsif array_schema?(param.schema)
           style, explode = effective_query_style(param)
           delimiter_arg = explode ? "nil" : query_style_delimiter(style).inspect
           raw = "query_string_array(#{context_var}, #{param.name.inspect}, #{delimiter_arg})"
-          item_schema = param.schema.try(&.value).try(&.items).try(&.value)
-          if item_schema && item_schema.type == "string" && item_schema.format == "uuid"
-            b.assign(crystal_name, "#{raw}.try(&.map { |_s| UUID.new(_s) })")
-          else
-            b.assign(crystal_name, raw)
-          end
+          item_schema = param_schema(param.schema).try(&.items).try(&.value)
+          conversion = case {item_schema.try(&.type), item_schema.try(&.format)}
+                       when {"string", "uuid"}   then "UUID.new(_s)"
+                       when {"integer", "int64"} then "_s.to_i64"
+                       when {"integer", _}       then "_s.to_i32"
+                       when {"number", "float"}  then "_s.to_f32"
+                       when {"number", _}        then "_s.to_f64"
+                       when {"boolean", _}       then "_s == \"true\""
+                       end
+          b.assign(crystal_name, conversion ? "#{raw}.try(&.map { |_s| #{conversion} })" : raw)
         else
           helper = "query_#{param_helper_suffix(param.schema)}"
           args = "#{context_var}, #{param.name.inspect}"
@@ -351,13 +358,31 @@ module OpenAPI
         end
       end
 
-      private def string_enum_param?(or_ref : Model::OrRef(Model::Schema)?) : Bool
-        s = or_ref.try(&.value) || return false
-        TypeMapper.string_enum?(s)
+      # The expression that converts the text `_s` of a parameter whose type is
+      # neither `String` nor covered by a `*_int32` like helper.
+      private def string_conversion(param : Model::Parameter) : String?
+        s = param_schema(param.schema) || return
+        type = resolve_type(param.schema, param.name)
+        return "#{type}.from_wire(_s)" if TypeMapper.string_enum?(s)
+        return "#{type}.new(_s)" if s.x_extensible_enum && param.schema.try(&.ref)
+        case {s.type, s.format}
+        when {"string", "date-time"}, {"string", "date"}    then "parse_time(_s)"
+        when {"string", "uri"}, {"string", "uri-reference"} then "URI.parse(_s)"
+        end
+      end
+
+      # Assigns a header or cookie parameter (*source*).
+      private def emit_named_param_parse(source : String, param : Model::Parameter, crystal_name : String, b : Crystina::Builder) : Nil
+        args = "#{context_var}, #{param.name.inspect}"
+        if conversion = string_conversion(param)
+          b.assign(crystal_name, "#{source}_string(#{args}).try { |_s| #{conversion} }")
+        else
+          b.assign(crystal_name, "#{source}_#{param_helper_suffix(param.schema)}(#{args})")
+        end
       end
 
       private def array_schema?(schema_or_ref : Model::OrRef(Model::Schema)?) : Bool
-        schema_or_ref.try(&.value).try(&.type) == "array"
+        param_schema(schema_or_ref).try(&.type) == "array"
       end
 
       private def effective_query_style(param : Model::Parameter) : {String, Bool}
@@ -381,7 +406,7 @@ module OpenAPI
         path_item : Model::PathItem,
         b : Crystina::Builder,
       ) : Nil
-        return unless operation_has_validation?(operation)
+        return unless operation_has_validation?(operation, path_item)
 
         all_params = effective_params(path_item, operation)
         constrained_path_params = all_params.select { |p| p.location == "path" && schema_has_constraints?(p.schema) }
@@ -447,16 +472,15 @@ module OpenAPI
         end
         parts << "minLength: #{s.min_length}" if s.min_length
         parts << "maxLength: #{s.max_length}" if s.max_length
-        parts << "pattern: /#{s.pattern}/" if s.pattern
+        parts << "pattern: /#{s.pattern.try(&.gsub(/\s+/, " "))}/" if s.pattern
         if enum_vals = s.enum_values.try(&.as_a?)
-          parts << "one of: #{enum_vals.map(&.raw.to_s).join(", ")}"
+          parts << "one of: #{enum_vals.map(&.raw.to_s.gsub(/\s+/, " ")).join(", ")}"
         end
         parts.join(", ")
       end
 
       private def param_helper_suffix(schema_or_ref : Model::OrRef(Model::Schema)?) : String
-        return "string" unless schema_or_ref
-        s = schema_or_ref.value || return "string"
+        s = param_schema(schema_or_ref) || return "string"
         case {s.type, s.format}
         when {"integer", "int64"} then "int64"
         when {"integer", _}       then "int32"
@@ -469,10 +493,12 @@ module OpenAPI
       end
 
       private def param_default_literal(schema_or_ref : Model::OrRef(Model::Schema)?) : String?
-        s = schema_or_ref.try(&.value) || return
+        s = param_schema(schema_or_ref) || return
         raw = s.default || return
         case raw.raw
-        when String  then raw.raw.as(String).inspect
+        when String
+          literal = raw.raw.as(String).inspect
+          s.format == "uuid" ? "UUID.new(#{literal})" : literal
         when Int64   then raw.raw.as(Int64).to_s
         when Float64 then raw.raw.as(Float64).to_s
         when Bool    then raw.raw.as(Bool).to_s
@@ -546,19 +572,16 @@ module OpenAPI
           .sort_by { |k, _| k == "default" ? "999" : k }
         candidates.each do |status_key, resp_or_ref|
           http_status = status_key == "default" ? 500 : (status_key.to_i? || range_status_code(status_key) || 500)
-          type_name = if resp_ref = resp_or_ref.ref
-                        resp_ref.split("/").last
-                      else
-                        response = resp_or_ref.value || next
-                        content = response.content || next
-                        key = pick_content_key(content) || next
-                        schema_or_ref = content[key]?.try(&.schema) || next
-                        if ref = schema_or_ref.ref
-                          TypeMapper.ref_name(ref)
-                        elsif (s = schema_or_ref.value) && s.type == "object" && s.properties
-                          NameInflector.operation_error_type_name(
-                            operation.operation_id, http_method, path_template, status_key)
-                        end
+          response = resolve_response(resp_or_ref) || next
+          content = response.content || next
+          key = pick_content_key(content) || next
+          schema_or_ref = content[key]?.try(&.schema) || next
+          type_name = if ref = schema_or_ref.ref
+                        # A shared response has its own class, see `Types::Collector`.
+                        TypeMapper.ref_name(resp_or_ref.ref || ref)
+                      elsif (s = schema_or_ref.value) && s.type == "object" && s.properties
+                        NameInflector.operation_error_type_name(
+                          operation.operation_id, http_method, path_template, status_key)
                       end
           clauses << {http_status, type_name} if type_name
         end
@@ -613,6 +636,17 @@ module OpenAPI
       private def request_body_content_mode(operation : Model::Operation) : Symbol
         content = operation.request_body.try(&.value).try(&.content)
         content_mode(content)
+      end
+
+      # The declared media type of a raw response; nil for the default of
+      # `raw_response` or when the document only names a range such as `*/*`.
+      private def raw_response_content_type(operation : Model::Operation) : String?
+        resp_or_ref =
+          operation.responses["200"]? ||
+            operation.responses["201"]? ||
+            operation.responses.find { |k, _| k.starts_with?("2") }.try(&.last)
+        type = resp_or_ref.try(&.value).try(&.content).try(&.first_key?)
+        type unless type.nil? || type == "text/plain" || type.includes?('*')
       end
 
       private def response_content_mode(operation : Model::Operation) : Symbol

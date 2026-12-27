@@ -88,7 +88,7 @@ module OpenAPI
 
           ap_key_name = schema.additional_properties.try(&.schema).try(&.value).try(&.x_additional_properties_name)
           emit_description(schema, b)
-          b.comment("Keys: #{ap_key_name}") if ap_key_name
+          b.comment("Keys: #{ap_key_name.gsub(/\s+/, " ")}") if ap_key_name
           b.type_alias(crystal_name, crystal_type)
           b.blank
         end
@@ -117,7 +117,7 @@ module OpenAPI
                 emit_description(d, eb)
               end
               if is_string_enum
-                eb.line(wire == cv ? cv : "#{cv} = #{wire.inspect}")
+                eb.line(bare_member?(wire, cv) ? cv : "#{cv} = #{wire.inspect}")
               else
                 eb.line("#{cv} = #{wire}")
               end
@@ -146,10 +146,16 @@ module OpenAPI
               if (d = enum_descs.try(&.[wire]?)) && !d.empty?
                 emit_description(d, eb)
               end
-              eb.line(wire == cv ? cv : "#{cv} = #{wire.inspect}")
+              eb.line(bare_member?(wire, cv) ? cv : "#{cv} = #{wire.inspect}")
             end
           end
           b.blank
+        end
+
+        # The enum macros take a member without a value as its own wire value only
+        # when it is all upper case; they downcase any other.
+        private def bare_member?(wire : String, member : String) : Bool
+          wire == member && wire == wire.upcase
         end
 
         private def bool_enum?(values : Array(JSON::Any)) : Bool
@@ -167,6 +173,7 @@ module OpenAPI
                           end
             crystal_val = "V#{crystal_val}" if crystal_val.empty?
             crystal_val = crystal_val[0].upcase.to_s + crystal_val[1..] unless crystal_val[0]?.try(&.ascii_uppercase?)
+            crystal_val = "V#{crystal_val}" if crystal_val.starts_with?('_')
             base = crystal_val
             i = 2
             while wire_to_crystal.values.includes?(crystal_val)
@@ -372,7 +379,7 @@ module OpenAPI
           if hash_type = TypeMapper.additional_properties_hash_type(schema)
             ap_key_name = schema.additional_properties.try(&.schema).try(&.value).try(&.x_additional_properties_name)
             emit_description(schema, b)
-            b.comment("Keys: #{ap_key_name}") if ap_key_name
+            b.comment("Keys: #{ap_key_name.gsub(/\s+/, " ")}") if ap_key_name
             b.type_alias(crystal_name, hash_type)
             b.blank
             return
@@ -492,16 +499,23 @@ module OpenAPI
           ap_key_name = prop_schema.try do |s|
             s.additional_properties.try(&.schema).try(&.value).try(&.x_additional_properties_name)
           end
-          b.comment("Keys: #{ap_key_name}") if ap_key_name
+          b.comment("Keys: #{ap_key_name.gsub(/\s+/, " ")}") if ap_key_name
 
-          if prop_schema.try(&.format) == "byte" && @formats.includes?("json")
-            json_parts = ["converter: OpenAPI::Converter::Base64"]
-            json_parts.unshift("key: #{name.inspect}") if name != crystal_prop
-            b.annotate("JSON::Field", json_parts.join(", "))
-          elsif name != crystal_prop
-            b.annotate("JSON::Field", "key: #{name.inspect}") if @formats.includes?("json")
-            b.annotate("YAML::Field", "key: #{name.inspect}") if @formats.includes?("yaml")
+          json_parts = [] of String
+          json_parts << "key: #{name.inspect}" if name != crystal_prop
+          yaml_parts = json_parts.dup
+          case prop_schema.try(&.format)
+          when "byte"
+            json_parts << "converter: OpenAPI::Converter::Base64"
+          when "date"
+            # `Time` itself reads and writes a full `date-time`.
+            if type_str.rchop('?') == "Time"
+              json_parts << %(converter: Time::Format.new("%F"))
+              yaml_parts << %(converter: Time::Format.new("%F"))
+            end
           end
+          b.annotate("JSON::Field", json_parts.join(", ")) if @formats.includes?("json") && !json_parts.empty?
+          b.annotate("YAML::Field", yaml_parts.join(", ")) if @formats.includes?("yaml") && !yaml_parts.empty?
 
           if @formats.includes?("xml")
             xml_meta = prop_schema.try(&.xml)
@@ -550,7 +564,14 @@ module OpenAPI
         private def crystal_literal(val : JSON::Any, crystal_type : String) : String?
           case raw = val.raw
           when String
-            if PRIMITIVE_CRYSTAL_TYPES.includes?(crystal_type)
+            case crystal_type
+            when "Time"
+              raw.size == 10 ? "Time.parse_utc(#{raw.inspect}, \"%F\")" : "Time.parse_rfc3339(#{raw.inspect})"
+            when "UUID"      then "UUID.new(#{raw.inspect})"
+            when "URI"       then "URI.parse(#{raw.inspect})"
+            when "JSON::Any" then "JSON::Any.new(#{raw.inspect})"
+            when "Bytes"     then nil
+            when .in?(PRIMITIVE_CRYSTAL_TYPES)
               raw.inspect
             else
               member = if raw.chars.select(&.letter?).all?(&.uppercase?)
@@ -559,6 +580,7 @@ module OpenAPI
                          NameInflector.pascal_case(NameInflector.safe_identifier(raw))
                        end
               member = member[0].upcase.to_s + member[1..] unless member[0]?.try(&.ascii_uppercase?)
+              member = "V#{member}" if member.starts_with?('_')
               "#{crystal_type}::#{member}"
             end
           when Bool    then raw.to_s
@@ -694,8 +716,7 @@ module OpenAPI
                 mb.line("validate_max_length errors, #{prop_name.inspect}, @#{crystal_prop}, #{max_length}")
               end
               if pattern = schema.pattern
-                safe_pattern = pattern.gsub(/(?<!\\)\//, "\\/")
-                mb.line("validate_pattern errors, #{prop_name.inspect}, @#{crystal_prop}, /#{safe_pattern}/, #{pattern.inspect}")
+                mb.line("validate_pattern errors, #{prop_name.inspect}, @#{crystal_prop}, #{ParamValidation.regex_expr(pattern)}, #{pattern.inspect}")
               end
               if minimum = schema.minimum
                 min_lit = minimum == minimum.floor ? minimum.to_i64.to_s : minimum.to_s

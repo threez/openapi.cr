@@ -10,10 +10,10 @@ All output is passed through `crystal tool format` before being written.
 
 ## Installation
 
-Add `cryogen` as a development dependency (it is a code-generation tool, not a runtime library):
+Add `openapi` as a dependency. It has the `cryogen` generator and the helpers that the generated code requires at runtime:
 
 ```yaml
-development_dependencies:
+dependencies:
   openapi:
     github: threez/openapi.cr
 ```
@@ -68,7 +68,7 @@ Each OpenAPI schema component becomes the most appropriate Crystal construct:
 - `enum` → `openapi_enum` macro
 - `x-extensible-enum` → `openapi_extensible_enum` macro
 - `allOf` with one `$ref` → subclass
-- `oneOf` / `anyOf` → `JSON::Any` alias
+- `oneOf` / `anyOf` of `$ref`s → `openapi_union` macro, otherwise `JSON::Any` alias
 - Scalar with format → mapped type (e.g. `uuid` → `UUID`, `date-time` → `Time`)
 
 Properties are nullable / optional / required as declared in the spec. Validation constraints (`minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `minItems`, `maxItems`) generate a `valid?` method via `OpenAPI::Validation::Helpers`.
@@ -102,7 +102,7 @@ Pass `--no-validate-params` to the CLI (or `validate_params: false` to `RenderCo
 
 ```crystal
 class MyHandler < Petstore::Handler
-  def list_pets(env : HTTP::Server::Context, limit : Int32?) : Nil
+  def list_pets(limit : Int32? = nil) : Petstore::Pets
     # implement
   end
 end
@@ -119,7 +119,7 @@ For operations with constrained parameters, the generated handler also provides 
 ```crystal
 def list_pets(limit : Int32? = nil) : Petstore::Pets
   errors = validate_list_pets_params(limit)
-  raise Petstore::Error.new(code: 400, message: errors.first.message) unless errors.empty?
+  raise Petstore::Error.new(Petstore::Error::Body.new(code: 400, message: errors.first.message)) unless errors.empty?
   # ... implementation ...
 end
 ```
@@ -197,7 +197,7 @@ Scalar types are mapped from OpenAPI `type`+`format` pairs to Crystal types. The
   - `uuid` → `UUID`
   - `uri`, `uri-reference` → `URI`
   - `byte` → `Bytes`
-  - `binary` → `IO`
+  - `binary` → `IO::Memory`
 - `integer`
   - _(no format)_ → `Int32`
   - `int64`, `unix-time` → `Int64`

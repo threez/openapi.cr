@@ -86,7 +86,7 @@ module OpenAPI
         req_mode = request_body_content_mode(operation)
         resp_mode = response_content_mode(operation)
         mname = operation_method_name(operation.operation_id, http_method, path_template)
-        crystal_path = build_crystal_path(path_template)
+        crystal_path = build_crystal_path(path_template, path_params)
 
         full_return_type = resp_headers_type ? "{ #{response_type}, #{resp_headers_type} }" : response_type
 
@@ -112,7 +112,7 @@ module OpenAPI
         end
 
         if summary = operation.summary
-          b.comment(summary)
+          emit_text(summary, b)
           if desc = operation.description.presence
             b.blank_comment
             desc.each_line { |line| b.comment(line.chomp) }
@@ -131,7 +131,8 @@ module OpenAPI
             method_b.scope("query = HTTP::Params.build do |p|", "end") do |q_b|
               query_params.each do |p|
                 crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-                val_expr = string_enum_param?(p.schema) ? "#{crystal_name}.try(&.wire_value)" : crystal_name
+                accessor = wire_accessor(p.schema)
+                val_expr = accessor ? "#{crystal_name}.try(&.#{accessor})" : crystal_name
                 if array_schema?(p.schema)
                   style, explode = effective_query_style(p)
                   if explode
@@ -248,13 +249,13 @@ module OpenAPI
         b.line(init)
         header_params.each do |p|
           crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-          b.line("headers.try { |_h| _h[:#{crystal_name}].try { |_v| _req_headers[#{p.name.inspect}] = _v.to_s } }")
+          b.line("headers.try { |_h| _h[:#{crystal_name}].try { |_v| _req_headers[#{p.name.inspect}] = _v.#{wire_accessor(p.schema) || "to_s"} } }")
         end
         unless cookie_params.empty?
           b.line("_cookie_parts = [] of String")
           cookie_params.each do |p|
             crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-            b.line("cookies.try { |_c| _c[:#{crystal_name}].try { |_v| _cookie_parts << \"#{p.name}=\#{_v}\" } }")
+            b.line("cookies.try { |_c| _c[:#{crystal_name}].try { |_v| _cookie_parts << \"#{p.name}=\#{_v#{wire_accessor(p.schema).try { |a| ".#{a}" }}}\" } }")
           end
           b.line("_req_headers[\"Cookie\"] = _cookie_parts.join(\"; \") unless _cookie_parts.empty?")
         end
@@ -341,7 +342,7 @@ module OpenAPI
         b.line("raise OpenAPI::Validation::Exception.new(errors) unless errors.empty?")
       end
 
-      private def build_crystal_path(path_template : String) : String
+      private def build_crystal_path(path_template : String, path_params : Array(Model::Parameter)) : String
         result = IO::Memory.new
         remaining = path_template
         while i = remaining.index('{')
@@ -349,7 +350,8 @@ module OpenAPI
           j = remaining.index('}', i) || break
           raw_name = remaining[(i + 1)...j]
           crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(raw_name))
-          result << "\#{" << crystal_name << "}"
+          accessor = wire_accessor(path_params.find { |p| p.name == raw_name }.try(&.schema)) || "to_s"
+          result << "\#{URI.encode_path_segment(" << crystal_name << "." << accessor << ")}"
           remaining = remaining[(j + 1)..]
         end
         result << remaining
@@ -387,13 +389,20 @@ module OpenAPI
         end
       end
 
-      private def string_enum_param?(or_ref : Model::OrRef(Model::Schema)?) : Bool
-        s = or_ref.try(&.value) || return false
-        TypeMapper.string_enum?(s)
+      # The method that turns a parameter into its text on the wire, if that is
+      # not `to_s`.
+      private def wire_accessor(or_ref : Model::OrRef(Model::Schema)?) : String?
+        s = param_schema(or_ref) || return
+        return "wire_value" if TypeMapper.string_enum?(s)
+        return "value" if s.x_extensible_enum && or_ref.try(&.ref)
+        case {s.type, s.format}
+        when {"string", "date-time"} then "to_rfc3339"
+        when {"string", "date"}      then "to_s(\"%F\")"
+        end
       end
 
       private def array_schema?(schema_or_ref : Model::OrRef(Model::Schema)?) : Bool
-        schema_or_ref.try(&.value).try(&.type) == "array"
+        param_schema(schema_or_ref).try(&.type) == "array"
       end
 
       private def effective_query_style(param : Model::Parameter) : {String, Bool}
@@ -426,19 +435,16 @@ module OpenAPI
         candidates = operation.responses.select { |k, _| k == "default" || !k.starts_with?("2") }.to_a
         candidates.sort_by! { |k, _| k }
         candidates.each do |status_key, resp_or_ref|
-          type_name = if resp_ref = resp_or_ref.ref
-                        resp_ref.split("/").last
-                      else
-                        response = resp_or_ref.value || next
-                        content = response.content || next
-                        key = pick_content_key(content) || next
-                        schema_or_ref = content[key]?.try(&.schema) || next
-                        if ref = schema_or_ref.ref
-                          TypeMapper.ref_name(ref)
-                        elsif (s = schema_or_ref.value) && s.type == "object" && s.properties
-                          NameInflector.operation_error_type_name(
-                            operation.operation_id, http_method, path_template, status_key)
-                        end
+          response = resolve_response(resp_or_ref) || next
+          content = response.content || next
+          key = pick_content_key(content) || next
+          schema_or_ref = content[key]?.try(&.schema) || next
+          type_name = if ref = schema_or_ref.ref
+                        # A shared response has its own class, see `Types::Collector`.
+                        TypeMapper.ref_name(resp_or_ref.ref || ref)
+                      elsif (s = schema_or_ref.value) && s.type == "object" && s.properties
+                        NameInflector.operation_error_type_name(
+                          operation.operation_id, http_method, path_template, status_key)
                       end
           next unless type_name
           if status_key == "default"

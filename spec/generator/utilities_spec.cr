@@ -147,12 +147,12 @@ describe "x-extensible-enum" do
     doc = OpenAPI::Model::Document.from_string(yaml)
     ctx = OpenAPI::Generator::RenderContext.new(namespace: "T", output_path: "/dev/null")
     content = OpenAPI::Generator::TypesGenerator.new.generate(doc, ctx).first.content
-    # mixed-case names: emitted as plain identifiers (wire == crystal name)
+    # mixed-case names: explicit, the macro would downcase a plain identifier
     content.should contain("openapi_extensible_enum SizeUnit do")
-    content.should contain("    TiB\n")
-    content.should contain("    GiB\n")
+    content.should contain(%(    TiB = "TiB"\n))
+    content.should contain(%(    GiB = "GiB"\n))
     content.should_not contain(%(TiB = new("TiB")))
-    # all-caps names: same rule
+    # all-caps names: emitted as plain identifiers (wire == crystal name)
     content.should contain("openapi_extensible_enum Protocol do")
     content.should contain("    TCP\n")
     content.should contain("    UDP\n")

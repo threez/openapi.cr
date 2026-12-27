@@ -68,7 +68,7 @@ module OpenAPI
       end
 
       private def validate_enum(errors : Array(Error), field : String, value : T, allowed : Array(T)) : Nil forall T
-        return if allowed.includes?(value)
+        return if value.nil? || allowed.includes?(value)
         allowed_str = allowed.map(&.to_s).join(", ")
         errors << Error.new(field, value.inspect, "#{field} \"#{value}\" is not one of #{allowed_str}", "enum", allowed_str)
       end

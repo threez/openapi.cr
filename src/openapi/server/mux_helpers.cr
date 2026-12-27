@@ -29,7 +29,12 @@ module OpenAPI
       end
 
       private def query_bool(ctx, name : String, default : Bool? = nil) : Bool?
-        ctx.request.query_params[name]?.try { |v| v == "true" } || default
+        value = ctx.request.query_params[name]?
+        value.nil? ? default : value == "true"
+      end
+
+      private def query_uuid(ctx, name : String, default : UUID? = nil) : UUID?
+        ctx.request.query_params[name]?.try { |v| UUID.parse?(v) } || default
       end
 
       # Returns all values for repeated keys (OAS `style: form, explode: true`).
@@ -44,7 +49,8 @@ module OpenAPI
       end
 
       private def path_string(ctx, name : Symbol) : String
-        ctx.request.path_param(name)
+        # Unlike Kemal, mux hands out the segment as it was sent.
+        URI.decode(ctx.request.path_param(name))
       end
 
       private def path_int32(ctx, name : Symbol) : Int32
@@ -64,7 +70,7 @@ module OpenAPI
       end
 
       private def path_uuid(ctx, name : Symbol) : UUID
-        UUID.new(ctx.request.path_param(name))
+        UUID.new(path_string(ctx, name))
       end
     end
   end

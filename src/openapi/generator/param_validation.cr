@@ -52,6 +52,14 @@ module OpenAPI
         k[0].to_i?.try { |d| d * 100 }
       end
 
+      # The schema of a parameter; a `$ref` is followed into the components.
+      private def param_schema(or_ref : Model::OrRef(Model::Schema)?) : Model::Schema?
+        return unless or_ref
+        or_ref.value || or_ref.ref.try do |r|
+          @doc.try(&.components).try(&.schemas).try(&.[r.split("/").last]?).try(&.value)
+        end
+      end
+
       private def schema_has_constraints?(or_ref : Model::OrRef(Model::Schema)?) : Bool
         s = or_ref.try(&.value) || return false
         !s.minimum.nil? || !s.maximum.nil? || !s.min_length.nil? || !s.max_length.nil? ||
@@ -129,6 +137,14 @@ module OpenAPI
         end
       end
 
+      # A Crystal expression for the regular expression *pattern*. In a literal
+      # `#{` would be interpolated.
+      # :nodoc:
+      def self.regex_expr(pattern : String) : String
+        return "Regex.new(#{pattern.inspect})" if pattern.includes?("\#{") || pattern.includes?("\\\\/") || pattern.includes?('\n')
+        "/#{pattern.gsub(/(?<!\\)\//, "\\/")}/"
+      end
+
       private def emit_param_constraint_calls(
         s : Model::Schema,
         field_name : String,
@@ -142,8 +158,7 @@ module OpenAPI
           b.line("validate_max_length errors, #{field_name.inspect}, #{crystal_name}, #{max_length}")
         end
         if pattern = s.pattern
-          safe_pattern = pattern.gsub(/(?<!\\)\//, "\\/")
-          b.line("validate_pattern errors, #{field_name.inspect}, #{crystal_name}, /#{safe_pattern}/, #{pattern.inspect}")
+          b.line("validate_pattern errors, #{field_name.inspect}, #{crystal_name}, #{ParamValidation.regex_expr(pattern)}, #{pattern.inspect}")
         end
         if minimum = s.minimum
           excl = s.exclusive_minimum ? ", true" : ""

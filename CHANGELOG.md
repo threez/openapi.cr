@@ -7,6 +7,28 @@ tagged via `make tag`).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+- Fixed enum properties: inside an object or array an `openapi_enum` was read by its member name instead of its wire value. Integer enums and values such as `1.0` or `a/b` could not be read at all.
+- Fixed the wire value of mixed-case enum values: `Active` was sent as `active`. Generate your code again to get this fix.
+- `from_wire` and `from_yaml` of an enum take quotes in the text literally.
+- `openapi_extensible_enum` accepts values that start with a digit (the predicate of `1.0` is `v1_0?`).
+- **Security:** a line break in a title or summary, or `#{...}` in a `pattern`, no longer ends up as code in the generated files.
+- Error responses declared with `$ref: "#/components/responses/..."` compile when the response has no body, an inline schema or a name such as `not_found`.
+- **Security:** clients percent-encode path parameters. A value with `/`, `?` or `#` changed the URL of the request. Mux handlers decode them.
+- Clients send enum, `date-time` and `date` parameters in their wire format in paths, headers, cookies and queries (`/x/slow` instead of `/x/Slow`).
+- Handlers accept UUID, `date-time`, `date`, URI, enum (also by `$ref`) and typed array parameters; many of them did not compile. Kemal handlers with a numeric path parameter compile too. The generated code needs this version of the shard.
+- A boolean query parameter with the default `true` can be set to `false`, and defaults of enum parameters are applied.
+- Mux handlers accept path parameters with a dash in their name.
+- Handlers have a `validate_..._params` method for constraints of path-level parameters.
+- Handlers send binary and other raw responses with their declared media type instead of `text/plain`.
+- `openapi_union` reads a union with a discriminator from a multipart body.
+- Types compile with defaults for `date-time`, `date`, `uuid` and `uri` properties, with arrays of `uuid` or `uri`, and with `multipleOf`, `uniqueItems`, `minProperties`, `maxProperties` or a boolean `enum` as the only constraint.
+- Properties with `format: date` are read and written as a date (`2026-12-27`). Reading raised an error, writing sent a `date-time`.
+- An optional property with an `enum` of booleans is valid when it is missing.
+- A class that inherits by `allOf` compiles when its parent has only required properties or a name that sorts after its own.
+- Enum values without letters or digits, such as `*`, get a valid member name (`V_`).
+
 ## [0.1.8] - 2026-12-25
 
 - Server handlers: `prepare_body` changes the text of a request body before it is parsed.

@@ -1,0 +1,109 @@
+openapi: "3.0.0"
+info:
+  title: "Regressions\nraise \"title\""
+  version: "1"
+paths:
+  /things/{pet-name}/{mode}/{num}/{id}:
+    parameters:
+      - {name: limit, in: query, schema: {type: integer, maximum: 5}}
+    get:
+      operationId: get_thing
+      summary: "Get a thing\nraise \"summary\""
+      parameters:
+        - {name: pet-name, in: path, required: true, schema: {type: string}}
+        - {name: mode, in: path, required: true, schema: {$ref: "#/components/schemas/Speed"}}
+        - {name: num, in: path, required: true, schema: {type: integer}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: ref, in: query, schema: {type: string, format: uuid}}
+        - {name: verbose, in: query, schema: {type: boolean, default: true}}
+        - {name: since, in: query, schema: {type: string, format: date-time}}
+        - {name: day, in: query, schema: {type: string, format: date}}
+        - {name: ids, in: query, schema: {type: array, items: {type: integer}}}
+        - {name: kind, in: query, schema: {type: string, enum: [big, small], default: small}}
+        - {name: code, in: query, schema: {type: string, pattern: '^a#{1+1}/b$'}}
+        - {name: X-Trace, in: header, schema: {type: string, format: uuid}}
+        - {name: X-Size, in: header, schema: {type: string, enum: [xl, xs]}}
+        - {name: visitor, in: cookie, schema: {type: string, format: uuid}}
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/invalid_input"}
+  /image:
+    get:
+      operationId: load_image
+      responses:
+        "200":
+          description: ok
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+components:
+  responses:
+    NotFound:
+      description: No body
+    Conflict:
+      description: Inline schema
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              reason: {type: string}
+    invalid_input:
+      description: Shared schema
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+  schemas:
+    Problem:
+      type: object
+      properties:
+        message: {type: string}
+    Speed:
+      type: string
+      enum: [slow, fast]
+    Defaults:
+      type: object
+      properties:
+        at: {type: string, format: date-time, default: "2020-01-02T03:04:05Z"}
+        day: {type: string, format: date, default: "2020-01-02"}
+        birthDay: {type: string, format: date}
+        id: {type: string, format: uuid, default: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"}
+        link: {type: string, format: uri, default: "http://localhost/"}
+    Enums:
+      type: object
+      properties:
+        state: {type: string, enum: [Active, Low, BIG, "1.0", "a/b", "*"], default: "*"}
+        level: {type: integer, enum: [1, 2]}
+        protocol: {type: string, x-extensible-enum: [Active, "1.0"]}
+    Lists:
+      type: object
+      properties:
+        ids: {type: array, items: {type: string, format: uuid}}
+        links: {type: array, items: {type: string, format: uri}}
+    Even:
+      type: object
+      properties:
+        n: {type: integer, multipleOf: 2}
+    Page:
+      type: object
+      required: [offset]
+      properties:
+        offset: {type: integer}
+    Middle:
+      allOf:
+        - {$ref: "#/components/schemas/Page"}
+        - {type: object, properties: {middle: {type: string}}}
+    Animals:
+      allOf:
+        - {$ref: "#/components/schemas/Middle"}
+        - {type: object, properties: {items: {type: array, items: {type: string}}}}
+    Consent:
+      type: object
+      properties:
+        accepted: {type: boolean, enum: [true]}

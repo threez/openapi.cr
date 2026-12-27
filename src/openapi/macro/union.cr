@@ -141,21 +141,25 @@ macro openapi_union(name, types, discriminator = nil, mapping = nil,
     end
 
     def self.from_multipart(request : ::HTTP::Request) : self
+      # Buffer the body so that it can be read more than once.
+      _raw = request.body.try(&.gets_to_end) || ""
+      _ct = request.headers["Content-Type"]? || ""
+      _request = -> { ::HTTP::Request.new("POST", "/", ::HTTP::Headers{"Content-Type" => _ct}, body: _raw) }
       {% if discriminator %}
         _disc_val = nil
-        ::HTTP::FormData.parse(request) do |_part|
+        ::HTTP::FormData.parse(_request.call) do |_part|
           _disc_val = _part.body.gets_to_end if _part.name == {{ discriminator }}
         end
         case _disc_val
         {% if mapping %}
           {% for wire, type in mapping %}
           when {{ wire }}
-            new({{ type }}.from_multipart(request))
+            new({{ type }}.from_multipart(_request.call))
           {% end %}
         {% else %}
           {% for t in types %}
           when {{ t.stringify }}
-            new({{ t }}.from_multipart(request))
+            new({{ t }}.from_multipart(_request.call))
           {% end %}
         {% end %}
         else
@@ -164,7 +168,7 @@ macro openapi_union(name, types, discriminator = nil, mapping = nil,
       {% else %}
         {% for t in types %}
         begin
-          return new({{ t }}.from_multipart(request))
+          return new({{ t }}.from_multipart(_request.call))
         rescue
         end
         {% end %}
