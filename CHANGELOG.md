@@ -7,6 +7,8 @@ tagged via `make tag`).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 - Fixed enum properties: inside an object or array an `openapi_enum` was read by its member name instead of its wire value. Integer enums and values such as `1.0` or `a/b` could not be read at all.
 - Fixed the wire value of mixed-case enum values: `Active` was sent as `active`. Generate your code again to get this fix.
 - `from_wire` and `from_yaml` of an enum take quotes in the text literally.

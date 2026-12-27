@@ -19,5 +19,5 @@ require "./openapi/generator"
 # - `OpenAPI::Validation` and server helpers — runtime support for generated code.
 module OpenAPI
   # Library version.
-  VERSION = "0.1.8"
+  VERSION = "0.2.0"
 end
