@@ -7,6 +7,8 @@ tagged via `make tag`).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 - **Security:** handlers no longer send the message of an unexpected exception to the client. The answer is `500` with the text `Internal Server Error`; the exception goes to the log `openapi.server`.
 - A malformed request body or parameter is answered with `400` instead of `500`. The text names the parameter but no details.
 - New hook `handle_exception(ctx, ex)` in handlers, to answer in another format.
