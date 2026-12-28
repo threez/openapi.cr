@@ -153,6 +153,48 @@ class PetHandler < Petstore::Handler
 end
 ```
 
+### Prometheus metrics
+
+`OpenAPI::PrometheusCollector` exports the operations of a server handler. It is opt-in and needs the shard
+[prometheus](https://github.com/threez/prometheus.cr) and Crystal >= 1.22. Add it to your `shard.yml`:
+
+```yaml
+dependencies:
+  prometheus:
+    github: threez/prometheus.cr
+    version: ~> 0.4
+```
+
+Then load the collector explicitly:
+
+```crystal
+require "openapi"
+require "openapi/prometheus"
+require "prometheus/server"
+
+registry = Prometheus::Registry.new
+registry.register OpenAPI::PrometheusCollector.new(handler)
+
+metrics = Prometheus::Server.new(registry, port: 9464)
+spawn { metrics.listen }
+```
+
+The metrics, with their labels in parentheses:
+
+- `openapi_server_requests_total` (`operation`, `status`): the HTTP status, or `aborted` if an exception left the handler
+- `openapi_server_request_duration_seconds` (`operation`): histogram, including `around_action`
+- `openapi_server_requests_in_flight`
+
+About the labels and values:
+
+- `operation` is the name of the method, e.g. `list_pets`. Requests that no operation matches are not counted.
+- Every series has the label `api`. It is `"default"` unless you name the handler: `PrometheusCollector.new(handler, "pets")`.
+  Add further handlers to the same collector with `add(other, "orders")`.
+- Handlers generated before version 0.4.0 report nothing. Generate them again.
+
+For other kinds of monitoring include `OpenAPI::Server::Observer` in a class of your own and pass it to
+`handler.add_operation_observer`.
+
 ## Customisation via Hooks
 
 Pass a `Hooks` subclass to override any part of the type-generation pipeline:
@@ -239,6 +281,7 @@ Design rationale is documented in [`doc/adr/`](doc/adr/):
 - [009](doc/adr/009-extensible-enum-type-generation.md) Extensible enum type generation
 - [010](doc/adr/010-runtime-validation-for-generated-types.md) Runtime validation for generated types
 - [014](doc/adr/014-body-hook-and-request-state.md) Body hook and request state for server handlers
+- [015](doc/adr/015-operation-observers-and-prometheus.md) Operation observers and Prometheus metrics
 
 ## Contributing
 

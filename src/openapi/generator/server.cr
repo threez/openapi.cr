@@ -183,128 +183,130 @@ module OpenAPI
         req_mode = request_body_content_mode(operation)
         resp_mode = response_content_mode(operation)
 
-        b.rescue_block("#{route_prefix(http_method)} #{converted_path.inspect} do |#{ctx}|") do |rb|
-          rb.body do |body_b|
-            body_b.scope("around_action(:#{mname}, #{ctx}) do", "end") do |action_b|
-              path_params.each do |p|
-                crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-                emit_path_param_parse(p, crystal_name, action_b)
-              end
-
-              query_params.each do |p|
-                crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-                emit_query_param_parse(p, crystal_name, action_b)
-              end
-
-              unless header_params.empty?
-                header_params.each do |p|
+        b.scope("#{route_prefix(http_method)} #{converted_path.inspect} do |#{ctx}|", "end") do |route_b|
+          route_b.rescue_block("observe_operation(:#{mname}, #{ctx}) do") do |rb|
+            rb.body do |body_b|
+              body_b.scope("around_action(:#{mname}, #{ctx}) do", "end") do |action_b|
+                path_params.each do |p|
                   crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-                  emit_named_param_parse("header", p, crystal_name, action_b)
+                  emit_path_param_parse(p, crystal_name, action_b)
                 end
-                fields = header_params.map do |p|
-                  crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-                  "#{crystal_name}: #{crystal_name}"
-                end
-                action_b.assign("_req_headers", "{ #{fields.join(", ")} }")
-              end
 
-              unless cookie_params.empty?
-                cookie_params.each do |p|
+                query_params.each do |p|
                   crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-                  emit_named_param_parse("cookie", p, crystal_name, action_b)
+                  emit_query_param_parse(p, crystal_name, action_b)
                 end
-                fields = cookie_params.map do |p|
-                  crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
-                  "#{crystal_name}: #{crystal_name}"
-                end
-                action_b.assign("_req_cookies", "{ #{fields.join(", ")} }")
-              end
 
-              if body_type
-                if req_mode == :raw
-                  action_b.assign("body").method_call("raw_body", ctx)
-                elsif req_mode == :json_only
-                  action_b.assign("body").method_call("parse_json_body", ctx, body_type)
-                elsif req_mode == :xml_only
-                  action_b.assign("body").method_call("parse_xml_body", ctx, body_type)
-                elsif req_mode == :form_only
-                  action_b.assign("body").method_call("parse_form_body", ctx, body_type)
-                elsif req_mode == :multipart_only
-                  action_b.assign("body").method_call("parse_multipart_body", ctx, body_type)
+                unless header_params.empty?
+                  header_params.each do |p|
+                    crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
+                    emit_named_param_parse("header", p, crystal_name, action_b)
+                  end
+                  fields = header_params.map do |p|
+                    crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
+                    "#{crystal_name}: #{crystal_name}"
+                  end
+                  action_b.assign("_req_headers", "{ #{fields.join(", ")} }")
+                end
+
+                unless cookie_params.empty?
+                  cookie_params.each do |p|
+                    crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
+                    emit_named_param_parse("cookie", p, crystal_name, action_b)
+                  end
+                  fields = cookie_params.map do |p|
+                    crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(p.name))
+                    "#{crystal_name}: #{crystal_name}"
+                  end
+                  action_b.assign("_req_cookies", "{ #{fields.join(", ")} }")
+                end
+
+                if body_type
+                  if req_mode == :raw
+                    action_b.assign("body").method_call("raw_body", ctx)
+                  elsif req_mode == :json_only
+                    action_b.assign("body").method_call("parse_json_body", ctx, body_type)
+                  elsif req_mode == :xml_only
+                    action_b.assign("body").method_call("parse_xml_body", ctx, body_type)
+                  elsif req_mode == :form_only
+                    action_b.assign("body").method_call("parse_form_body", ctx, body_type)
+                  elsif req_mode == :multipart_only
+                    action_b.assign("body").method_call("parse_multipart_body", ctx, body_type)
+                  else
+                    req_content = operation.request_body.try(&.value).try(&.content)
+                    has_xml_req = req_content.try(&.any? { |k, _| XML_CONTENT_TYPES.includes?(k) }) || false
+                    has_yaml_req = req_content.try(&.any? { |k, _| YAML_CONTENT_TYPES.includes?(k) }) || false
+                    has_form_req = req_content.try(&.has_key?("application/x-www-form-urlencoded")) || false
+                    parse_helper = has_xml_req && !has_yaml_req && !has_form_req ? "xml_json_parse_body" : "parse_body"
+                    action_b.assign("body").method_call(parse_helper, ctx, body_type)
+                  end
+                end
+
+                call_args = [] of String
+                path_params.each { |p| call_args << NameInflector.safe_identifier(NameInflector.snake_case(p.name)) }
+                call_args << "body" if body_type
+                query_params.each { |p| call_args << NameInflector.safe_identifier(NameInflector.snake_case(p.name)) }
+                call_args << "_req_headers" unless header_params.empty?
+                call_args << "_req_cookies" unless cookie_params.empty?
+
+                if resp_headers_type
+                  action_b.assign("_result_tuple").method_call(mname, call_args)
+                  action_b.assign("_body", "_result_tuple[0]")
+                  action_b.assign("_resp_hdrs", "_result_tuple[1]")
+                  resp_or_ref2 =
+                    operation.responses["200"]? ||
+                      operation.responses["201"]? ||
+                      operation.responses.find { |k, _| k.starts_with?("2") }.try(&.last)
+                  (resp_or_ref2.try(&.value).try(&.headers) || {} of String => Model::OrRef(Model::Header)).each do |name, _|
+                    crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(name))
+                    action_b.line("_resp_hdrs[:#{crystal_name}].try { |_v| #{ctx}.response.headers[#{name.inspect}] = _v.to_s }")
+                  end
+                  result_sym = "_body"
+                  call_made = true
                 else
-                  req_content = operation.request_body.try(&.value).try(&.content)
-                  has_xml_req = req_content.try(&.any? { |k, _| XML_CONTENT_TYPES.includes?(k) }) || false
-                  has_yaml_req = req_content.try(&.any? { |k, _| YAML_CONTENT_TYPES.includes?(k) }) || false
-                  has_form_req = req_content.try(&.has_key?("application/x-www-form-urlencoded")) || false
-                  parse_helper = has_xml_req && !has_yaml_req && !has_form_req ? "xml_json_parse_body" : "parse_body"
-                  action_b.assign("body").method_call(parse_helper, ctx, body_type)
+                  result_sym = "result"
+                  call_made = false
                 end
-              end
 
-              call_args = [] of String
-              path_params.each { |p| call_args << NameInflector.safe_identifier(NameInflector.snake_case(p.name)) }
-              call_args << "body" if body_type
-              query_params.each { |p| call_args << NameInflector.safe_identifier(NameInflector.snake_case(p.name)) }
-              call_args << "_req_headers" unless header_params.empty?
-              call_args << "_req_cookies" unless cookie_params.empty?
-
-              if resp_headers_type
-                action_b.assign("_result_tuple").method_call(mname, call_args)
-                action_b.assign("_body", "_result_tuple[0]")
-                action_b.assign("_resp_hdrs", "_result_tuple[1]")
-                resp_or_ref2 =
-                  operation.responses["200"]? ||
-                    operation.responses["201"]? ||
-                    operation.responses.find { |k, _| k.starts_with?("2") }.try(&.last)
-                (resp_or_ref2.try(&.value).try(&.headers) || {} of String => Model::OrRef(Model::Header)).each do |name, _|
-                  crystal_name = NameInflector.safe_identifier(NameInflector.snake_case(name))
-                  action_b.line("_resp_hdrs[:#{crystal_name}].try { |_v| #{ctx}.response.headers[#{name.inspect}] = _v.to_s }")
-                end
-                result_sym = "_body"
-                call_made = true
-              else
-                result_sym = "result"
-                call_made = false
-              end
-
-              if response_type == "Nil"
-                action_b.method_call(mname, call_args) unless call_made
-                action_b.assign("#{ctx}.response.status_code", success_status)
-              elsif response_type == "IO::Memory"
-                action_b.assign(result_sym).method_call(mname, call_args) unless call_made
-                if content_type = raw_response_content_type(operation)
-                  action_b.method_call(:raw_response, ctx, success_status, result_sym, content_type.inspect)
+                if response_type == "Nil"
+                  action_b.method_call(mname, call_args) unless call_made
+                  action_b.assign("#{ctx}.response.status_code", success_status)
+                elsif response_type == "IO::Memory"
+                  action_b.assign(result_sym).method_call(mname, call_args) unless call_made
+                  if content_type = raw_response_content_type(operation)
+                    action_b.method_call(:raw_response, ctx, success_status, result_sym, content_type.inspect)
+                  else
+                    action_b.method_call(:raw_response, ctx, success_status, result_sym)
+                  end
+                elsif resp_mode == :yaml_only
+                  action_b.assign(result_sym).method_call(mname, call_args) unless call_made
+                  action_b.method_call(:yaml_response, ctx, success_status, result_sym)
+                elsif resp_mode == :xml_only
+                  action_b.assign(result_sym).method_call(mname, call_args) unless call_made
+                  action_b.method_call(:xml_response, ctx, success_status, result_sym)
+                elsif resp_mode == :multi
+                  action_b.assign(result_sym).method_call(mname, call_args) unless call_made
+                  resp_content = operation.responses.values.compact_map(&.value.try(&.content)).first?
+                  has_xml_resp = resp_content.try(&.any? { |k, _| XML_CONTENT_TYPES.includes?(k) }) || false
+                  has_yaml_resp = resp_content.try(&.any? { |k, _| YAML_CONTENT_TYPES.includes?(k) }) || false
+                  resp_helper = has_xml_resp && !has_yaml_resp ? :xml_json_typed_response : :typed_response
+                  action_b.method_call(resp_helper, ctx, success_status, result_sym)
                 else
-                  action_b.method_call(:raw_response, ctx, success_status, result_sym)
+                  action_b.assign(result_sym).method_call(mname, call_args) unless call_made
+                  action_b.method_call(:json_response, ctx, success_status, result_sym)
                 end
-              elsif resp_mode == :yaml_only
-                action_b.assign(result_sym).method_call(mname, call_args) unless call_made
-                action_b.method_call(:yaml_response, ctx, success_status, result_sym)
-              elsif resp_mode == :xml_only
-                action_b.assign(result_sym).method_call(mname, call_args) unless call_made
-                action_b.method_call(:xml_response, ctx, success_status, result_sym)
-              elsif resp_mode == :multi
-                action_b.assign(result_sym).method_call(mname, call_args) unless call_made
-                resp_content = operation.responses.values.compact_map(&.value.try(&.content)).first?
-                has_xml_resp = resp_content.try(&.any? { |k, _| XML_CONTENT_TYPES.includes?(k) }) || false
-                has_yaml_resp = resp_content.try(&.any? { |k, _| YAML_CONTENT_TYPES.includes?(k) }) || false
-                resp_helper = has_xml_resp && !has_yaml_resp ? :xml_json_typed_response : :typed_response
-                action_b.method_call(resp_helper, ctx, success_status, result_sym)
-              else
-                action_b.assign(result_sym).method_call(mname, call_args) unless call_made
-                action_b.method_call(:json_response, ctx, success_status, result_sym)
               end
             end
-          end
 
-          rescue_clauses.each do |http_status, type_name|
-            rb.rescue_clause(:ex, type_name) do |rc|
-              rc.method_call(:json_error, ctx, :ex, http_status)
+            rescue_clauses.each do |http_status, type_name|
+              rb.rescue_clause(:ex, type_name) do |rc|
+                rc.method_call(:json_error, ctx, :ex, http_status)
+              end
             end
-          end
 
-          rb.rescue_clause(:ex, "Exception") do |rc|
-            rc.method_call(:handle_exception, ctx, :ex)
+            rb.rescue_clause(:ex, "Exception") do |rc|
+              rc.method_call(:handle_exception, ctx, :ex)
+            end
           end
         end
       end
