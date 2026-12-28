@@ -32,7 +32,8 @@ describe OpenAPI::Generator::ServerGenerator do
     content.should contain("rescue ex : Error")
     content.should contain("rescue ex : Exception")
     content.should contain("json_error ctx, ex,")
-    content.should contain("ex.message")
+    content.should contain("handle_exception ctx, ex")
+    content.should_not contain("ex.message")
   end
 
   it "generates abstract defs and routes for path items defined via $ref" do

@@ -2,6 +2,7 @@
 {{ `crystal run spec/integration/gen_regressions_tmp.cr` }}
 
 require "../spec_helper"
+require "log/spec"
 require "kemal"
 require "../tmp/types/regressions"
 require "../tmp/clients/regressions"
@@ -18,6 +19,7 @@ module RegressionOperations
     cookies : {visitor: UUID?}? = nil,
   ) : Array(String)
     raise Regressions::GetThingError409.new(Regressions::GetThingError409::Body.new(reason: "taken")) if num == 409
+    raise "connect to db.internal failed: password=secret" if num == 500
     raise Regressions::InvalidInput.new(Regressions::Problem::Body.new(message: "bad")) if num == 422
     errors = validate_get_thing_params(limit, code)
     [pet_name, mode.wire_value, num.to_s, id.to_s, ref.to_s, verbose.to_s, since.try(&.to_rfc3339).to_s,
@@ -87,6 +89,37 @@ describe "Generated code regressions" do
           client = Regressions::Client.new(http)
           expect_raises(Regressions::GetThingError409) { client.get_thing("x", Regressions::Speed::Slow, 409, ID) }
           expect_raises(Regressions::InvalidInput) { client.get_thing("x", Regressions::Speed::Slow, 422, ID) }
+        end
+      end
+
+      {
+        "mode"  => "/things/x/warp/1/#{ID}",
+        "num"   => "/things/x/fast/many/#{ID}",
+        "id"    => "/things/x/fast/1/no-uuid",
+        "limit" => "/things/x/fast/1/#{ID}?limit=abc",
+        "ref"   => "/things/x/fast/1/#{ID}?ref=no-uuid",
+        "since" => "/things/x/fast/1/#{ID}?since=yesterday",
+        "ids"   => "/things/x/fast/1/#{ID}?ids=1&ids=two",
+        "kind"  => "/things/x/fast/1/#{ID}?kind=tiny",
+      }.each do |name, path|
+        it "answers 400 for a malformed #{name} and names only the parameter" do
+          with_server(framework) do |http|
+            response = http.get(path)
+            response.status_code.should eq(400)
+            response.body.should eq("Invalid parameter #{name}")
+          end
+        end
+      end
+
+      it "logs an internal error and does not tell the client about it" do
+        with_server(framework) do |http|
+          ::Log.capture("openapi.server") do |logs|
+            response = http.get("/things/x/fast/500/#{ID}")
+            response.status_code.should eq(500)
+            response.body.should eq("Internal Server Error")
+            logs.check(:error, "GET /things/x/fast/500/#{ID} failed")
+            logs.entry.exception.try(&.message).to_s.should contain("password=secret")
+          end
         end
       end
 

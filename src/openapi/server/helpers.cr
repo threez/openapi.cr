@@ -2,9 +2,17 @@ require "http/headers"
 require "http/formdata"
 require "uri"
 require "uuid"
+require "log"
 
 module OpenAPI
   module Server
+    Log = ::Log.for("openapi.server")
+
+    # Raised when a request cannot be read: a malformed body or parameter. The message is safe to
+    # send to the client; the details are in `cause`.
+    class BadRequest < ::Exception
+    end
+
     # Shared request/response helpers included by both MuxHelpers and KemalHelpers.
     # Not intended for direct inclusion — use the framework-specific module instead.
     module Helpers
@@ -14,6 +22,38 @@ module OpenAPI
       # Raise an exception to abort without dispatching.
       def around_action(operation : Symbol, context, & : -> Nil) : Nil
         yield
+      end
+
+      # Answers an exception that is not one of the errors the specification declares: `400` for a
+      # request that cannot be read (`BadRequest`), `500` for everything else. The client only gets
+      # a general text, as the message of an exception may tell internals; the details are logged.
+      # Override it to answer in another format.
+      private def handle_exception(ctx, ex : ::Exception) : Nil
+        ctx.response.content_type = "text/plain"
+        if ex.is_a?(BadRequest)
+          Log.info(exception: ex) { "#{ctx.request.method} #{ctx.request.path}: #{ex.message}" }
+          ctx.response.status_code = 400
+          ctx.response.print ex.message
+        else
+          Log.error(exception: ex) { "#{ctx.request.method} #{ctx.request.path} failed" }
+          ctx.response.status_code = 500
+          ctx.response.print "Internal Server Error"
+        end
+      end
+
+      private def parse_param(name : String, &)
+        bad_request("Invalid parameter #{name}") { yield }
+      end
+
+      # Runs the block, which only parses input: whatever it raises is the fault of the client,
+      # except for a failure to read from it.
+      private def bad_request(message : String, &)
+        yield
+      rescue ex : IO::Error
+        raise ex unless ex.is_a?(IO::EOFError)
+        raise BadRequest.new(message, cause: ex)
+      rescue ex
+        raise BadRequest.new(message, cause: ex)
       end
 
       private def json_response(ctx, status : Int32, body) : Nil
@@ -81,13 +121,15 @@ module OpenAPI
       end
 
       private def parse_json_body(ctx, type : T.class) : T forall T
-        result = T.from_json(read_body(ctx, type))
+        raw = read_body(ctx, type)
+        result = bad_request("Invalid request body") { T.from_json(raw) }
         result.strip_read_only! if result.responds_to?(:strip_read_only!)
         result
       end
 
       private def parse_xml_body(ctx, type : T.class) : T forall T
-        result = T.from_xml(read_body(ctx, type))
+        raw = read_body(ctx, type)
+        result = bad_request("Invalid request body") { T.from_xml(raw) }
         result.strip_read_only! if result.responds_to?(:strip_read_only!)
         result
       end
@@ -99,13 +141,15 @@ module OpenAPI
       private def parse_body(ctx, type : T.class) : T forall T
         raw = read_body(ctx, type)
         ct = ctx.request.headers["Content-Type"]?
-        result = if ct && ct.includes?("yaml") && !ct.includes?("json")
-                   T.from_yaml(raw)
-                 elsif ct && ct.includes?("x-www-form-urlencoded")
-                   T.from_form_params(HTTP::Params.parse(raw))
-                 else
-                   T.from_json(raw)
-                 end
+        result = bad_request("Invalid request body") do
+          if ct && ct.includes?("yaml") && !ct.includes?("json")
+            T.from_yaml(raw)
+          elsif ct && ct.includes?("x-www-form-urlencoded")
+            T.from_form_params(HTTP::Params.parse(raw))
+          else
+            T.from_json(raw)
+          end
+        end
         result.strip_read_only! if result.responds_to?(:strip_read_only!)
         result
       end
@@ -115,23 +159,26 @@ module OpenAPI
       private def xml_json_parse_body(ctx, type : T.class) : T forall T
         raw = read_body(ctx, type)
         ct = ctx.request.headers["Content-Type"]?
-        result = if ct && ct.includes?("xml")
-                   T.from_xml(raw)
-                 else
-                   T.from_json(raw)
-                 end
+        result = bad_request("Invalid request body") do
+          if ct && ct.includes?("xml")
+            T.from_xml(raw)
+          else
+            T.from_json(raw)
+          end
+        end
         result.strip_read_only! if result.responds_to?(:strip_read_only!)
         result
       end
 
       private def parse_form_body(ctx, type : T.class) : T forall T
-        result = T.from_form_params(HTTP::Params.parse(read_body(ctx, type)))
+        raw = read_body(ctx, type)
+        result = bad_request("Invalid request body") { T.from_form_params(HTTP::Params.parse(raw)) }
         result.strip_read_only! if result.responds_to?(:strip_read_only!)
         result
       end
 
       private def parse_multipart_body(ctx, type : T.class) : T forall T
-        result = T.from_multipart(ctx.request)
+        result = bad_request("Invalid request body") { T.from_multipart(ctx.request) }
         result.strip_read_only! if result.responds_to?(:strip_read_only!)
         result
       end
@@ -157,19 +204,19 @@ module OpenAPI
       end
 
       private def header_int32(ctx, name : String) : Int32?
-        ctx.request.headers[name]?.try(&.to_i32?)
+        parse_param(name) { ctx.request.headers[name]?.presence.try(&.to_i32) }
       end
 
       private def header_int64(ctx, name : String) : Int64?
-        ctx.request.headers[name]?.try(&.to_i64?)
+        parse_param(name) { ctx.request.headers[name]?.presence.try(&.to_i64) }
       end
 
       private def header_float32(ctx, name : String) : Float32?
-        ctx.request.headers[name]?.try(&.to_f32?)
+        parse_param(name) { ctx.request.headers[name]?.presence.try(&.to_f32) }
       end
 
       private def header_float64(ctx, name : String) : Float64?
-        ctx.request.headers[name]?.try(&.to_f64?)
+        parse_param(name) { ctx.request.headers[name]?.presence.try(&.to_f64) }
       end
 
       private def header_bool(ctx, name : String) : Bool?
@@ -177,7 +224,7 @@ module OpenAPI
       end
 
       private def header_uuid(ctx, name : String) : UUID?
-        ctx.request.headers[name]?.try { |v| UUID.parse?(v) }
+        parse_param(name) { ctx.request.headers[name]?.presence.try { |v| UUID.new(v) } }
       end
 
       private def cookie_string(ctx, name : String) : String?
@@ -185,19 +232,19 @@ module OpenAPI
       end
 
       private def cookie_int32(ctx, name : String) : Int32?
-        ctx.request.cookies[name]?.try(&.value).try(&.to_i32?)
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try(&.to_i32) }
       end
 
       private def cookie_int64(ctx, name : String) : Int64?
-        ctx.request.cookies[name]?.try(&.value).try(&.to_i64?)
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try(&.to_i64) }
       end
 
       private def cookie_float32(ctx, name : String) : Float32?
-        ctx.request.cookies[name]?.try(&.value).try(&.to_f32?)
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try(&.to_f32) }
       end
 
       private def cookie_float64(ctx, name : String) : Float64?
-        ctx.request.cookies[name]?.try(&.value).try(&.to_f64?)
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try(&.to_f64) }
       end
 
       private def cookie_bool(ctx, name : String) : Bool?
@@ -205,7 +252,7 @@ module OpenAPI
       end
 
       private def cookie_uuid(ctx, name : String) : UUID?
-        ctx.request.cookies[name]?.try(&.value).try { |v| UUID.parse?(v) }
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try { |v| UUID.new(v) } }
       end
 
       # Parses a `date-time` or `date` parameter.

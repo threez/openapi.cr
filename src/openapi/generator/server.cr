@@ -304,8 +304,7 @@ module OpenAPI
           end
 
           rb.rescue_clause(:ex, "Exception") do |rc|
-            rc.assign("#{ctx}.response.status_code", 500)
-            rc.method_call("#{ctx}.response.print", "ex.message", braces: false)
+            rc.method_call(:handle_exception, ctx, :ex)
           end
         end
       end
@@ -316,10 +315,11 @@ module OpenAPI
         b : Crystina::Builder,
       ) : Nil
         if conversion = string_conversion(param)
-          b.assign(crystal_name, conversion.sub("_s", "path_string(#{context_var}, #{path_param_key(param.name)})"))
+          value = conversion.sub("_s", "path_string(#{context_var}, #{path_param_key(param.name)})")
+          b.assign(crystal_name, parse_param(param, value))
         else
           helper = "path_#{param_helper_suffix(param.schema)}"
-          b.assign(crystal_name, "#{helper}(#{context_var}, #{path_param_key(param.name)})")
+          b.assign(crystal_name, parse_param(param, "#{helper}(#{context_var}, #{path_param_key(param.name)})"))
         end
       end
 
@@ -333,7 +333,7 @@ module OpenAPI
           if default_lit = param_default_literal(param.schema)
             args += ", #{default_lit}"
           end
-          b.assign(crystal_name, "query_string(#{args}).try { |_s| #{conversion} }")
+          b.assign(crystal_name, parse_param(param, "query_string(#{args}).try { |_s| #{conversion} }"))
         elsif array_schema?(param.schema)
           style, explode = effective_query_style(param)
           delimiter_arg = explode ? "nil" : query_style_delimiter(style).inspect
@@ -347,7 +347,7 @@ module OpenAPI
                        when {"number", _}        then "_s.to_f64"
                        when {"boolean", _}       then "_s == \"true\""
                        end
-          b.assign(crystal_name, conversion ? "#{raw}.try(&.map { |_s| #{conversion} })" : raw)
+          b.assign(crystal_name, conversion ? parse_param(param, "#{raw}.try(&.map { |_s| #{conversion} })") : raw)
         else
           helper = "query_#{param_helper_suffix(param.schema)}"
           args = "#{context_var}, #{param.name.inspect}"
@@ -356,6 +356,11 @@ module OpenAPI
           end
           b.assign(crystal_name, "#{helper}(#{args})")
         end
+      end
+
+      # Wraps *expression*, which raises when the client sent a malformed value.
+      private def parse_param(param : Model::Parameter, expression : String) : String
+        "parse_param(#{param.name.inspect}) { #{expression} }"
       end
 
       # The expression that converts the text `_s` of a parameter whose type is
@@ -375,7 +380,7 @@ module OpenAPI
       private def emit_named_param_parse(source : String, param : Model::Parameter, crystal_name : String, b : Crystina::Builder) : Nil
         args = "#{context_var}, #{param.name.inspect}"
         if conversion = string_conversion(param)
-          b.assign(crystal_name, "#{source}_string(#{args}).try { |_s| #{conversion} }")
+          b.assign(crystal_name, parse_param(param, "#{source}_string(#{args}).try { |_s| #{conversion} }"))
         else
           b.assign(crystal_name, "#{source}_#{param_helper_suffix(param.schema)}(#{args})")
         end

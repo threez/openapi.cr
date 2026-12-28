@@ -130,6 +130,11 @@ A handler class can override these methods without a change to the generated fil
 
 - `around_action(operation, context, &)`: wraps every operation: authentication, logging, timing
 - `prepare_body(ctx, type, body)`: changes the text of a request body before it is parsed as `type`
+- `handle_exception(ctx, ex)`: answers an exception that is not one of the errors the specification declares
+
+By default a request that cannot be read (`OpenAPI::Server::BadRequest`) gets a `400` that names the malformed parameter
+or the body, and every other exception a `500` with the text `Internal Server Error`. The details go to the log
+`openapi.server`, not to the client.
 
 The operations get typed arguments and no HTTP context. `OpenAPI::Server::RequestState(T)` hands them a value that
 `around_action` found out:
