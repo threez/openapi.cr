@@ -11,6 +11,7 @@ tagged via `make tag`).
 
 - **Security:** handlers no longer send the message of an unexpected exception to the client. The answer is `500` with the text `Internal Server Error`; the exception goes to the log `openapi.server`.
 - A malformed request body or parameter is answered with `400` instead of `500`. The text names the parameter but no details.
+- A malformed number or UUID in a query, header or cookie is answered with `400` too. It was ignored: `?limit=abc` was handled as if there was no `limit`. An empty value (`?limit=`) still counts as not sent.
 - New hook `handle_exception(ctx, ex)` in handlers, to answer in another format.
 
   **Generate your handlers again** to get these changes. Whatever `around_action` or an operation raises to tell the client something must be an error the specification declares, or be answered in `handle_exception`.

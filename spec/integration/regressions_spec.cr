@@ -96,6 +96,8 @@ describe "Generated code regressions" do
         "mode"  => "/things/x/warp/1/#{ID}",
         "num"   => "/things/x/fast/many/#{ID}",
         "id"    => "/things/x/fast/1/no-uuid",
+        "limit" => "/things/x/fast/1/#{ID}?limit=abc",
+        "ref"   => "/things/x/fast/1/#{ID}?ref=no-uuid",
         "since" => "/things/x/fast/1/#{ID}?since=yesterday",
         "ids"   => "/things/x/fast/1/#{ID}?ids=1&ids=two",
         "kind"  => "/things/x/fast/1/#{ID}?kind=tiny",

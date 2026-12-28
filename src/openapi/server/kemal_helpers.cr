@@ -13,19 +13,19 @@ module OpenAPI
       end
 
       private def query_int32(env, name : String, default : Int32? = nil) : Int32?
-        env.params.query[name]?.try(&.to_i32?) || default
+        parse_param(name) { env.params.query[name]?.presence.try(&.to_i32) } || default
       end
 
       private def query_int64(env, name : String, default : Int64? = nil) : Int64?
-        env.params.query[name]?.try(&.to_i64?) || default
+        parse_param(name) { env.params.query[name]?.presence.try(&.to_i64) } || default
       end
 
       private def query_float32(env, name : String, default : Float32? = nil) : Float32?
-        env.params.query[name]?.try(&.to_f32?) || default
+        parse_param(name) { env.params.query[name]?.presence.try(&.to_f32) } || default
       end
 
       private def query_float64(env, name : String, default : Float64? = nil) : Float64?
-        env.params.query[name]?.try(&.to_f64?) || default
+        parse_param(name) { env.params.query[name]?.presence.try(&.to_f64) } || default
       end
 
       private def query_bool(env, name : String, default : Bool? = nil) : Bool?
@@ -34,7 +34,7 @@ module OpenAPI
       end
 
       private def query_uuid(env, name : String, default : UUID? = nil) : UUID?
-        env.params.query[name]?.try { |v| UUID.parse?(v) } || default
+        parse_param(name) { env.params.query[name]?.presence.try { |v| UUID.new(v) } } || default
       end
 
       # Returns all values for repeated keys (OAS `style: form, explode: true`).

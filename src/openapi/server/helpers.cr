@@ -204,19 +204,19 @@ module OpenAPI
       end
 
       private def header_int32(ctx, name : String) : Int32?
-        ctx.request.headers[name]?.try(&.to_i32?)
+        parse_param(name) { ctx.request.headers[name]?.presence.try(&.to_i32) }
       end
 
       private def header_int64(ctx, name : String) : Int64?
-        ctx.request.headers[name]?.try(&.to_i64?)
+        parse_param(name) { ctx.request.headers[name]?.presence.try(&.to_i64) }
       end
 
       private def header_float32(ctx, name : String) : Float32?
-        ctx.request.headers[name]?.try(&.to_f32?)
+        parse_param(name) { ctx.request.headers[name]?.presence.try(&.to_f32) }
       end
 
       private def header_float64(ctx, name : String) : Float64?
-        ctx.request.headers[name]?.try(&.to_f64?)
+        parse_param(name) { ctx.request.headers[name]?.presence.try(&.to_f64) }
       end
 
       private def header_bool(ctx, name : String) : Bool?
@@ -224,7 +224,7 @@ module OpenAPI
       end
 
       private def header_uuid(ctx, name : String) : UUID?
-        ctx.request.headers[name]?.try { |v| UUID.parse?(v) }
+        parse_param(name) { ctx.request.headers[name]?.presence.try { |v| UUID.new(v) } }
       end
 
       private def cookie_string(ctx, name : String) : String?
@@ -232,19 +232,19 @@ module OpenAPI
       end
 
       private def cookie_int32(ctx, name : String) : Int32?
-        ctx.request.cookies[name]?.try(&.value).try(&.to_i32?)
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try(&.to_i32) }
       end
 
       private def cookie_int64(ctx, name : String) : Int64?
-        ctx.request.cookies[name]?.try(&.value).try(&.to_i64?)
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try(&.to_i64) }
       end
 
       private def cookie_float32(ctx, name : String) : Float32?
-        ctx.request.cookies[name]?.try(&.value).try(&.to_f32?)
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try(&.to_f32) }
       end
 
       private def cookie_float64(ctx, name : String) : Float64?
-        ctx.request.cookies[name]?.try(&.value).try(&.to_f64?)
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try(&.to_f64) }
       end
 
       private def cookie_bool(ctx, name : String) : Bool?
@@ -252,7 +252,7 @@ module OpenAPI
       end
 
       private def cookie_uuid(ctx, name : String) : UUID?
-        ctx.request.cookies[name]?.try(&.value).try { |v| UUID.parse?(v) }
+        parse_param(name) { ctx.request.cookies[name]?.try(&.value).presence.try { |v| UUID.new(v) } }
       end
 
       # Parses a `date-time` or `date` parameter.
