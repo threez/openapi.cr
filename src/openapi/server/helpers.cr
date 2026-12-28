@@ -3,6 +3,7 @@ require "http/formdata"
 require "uri"
 require "uuid"
 require "log"
+require "./observer"
 
 module OpenAPI
   module Server
@@ -16,6 +17,8 @@ module OpenAPI
     # Shared request/response helpers included by both MuxHelpers and KemalHelpers.
     # Not intended for direct inclusion — use the framework-specific module instead.
     module Helpers
+      include Observable
+
       # Wraps every generated route handler. Override in a subclass to add
       # logging, auth, timing, or any other cross-cutting behaviour.
       # Call `yield` (or `previous_def`) to execute the actual dispatch.

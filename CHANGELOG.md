@@ -7,6 +7,13 @@ tagged via `make tag`).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+- Prometheus metrics (opt-in): `require "openapi/prometheus"` and register `OpenAPI::PrometheusCollector.new(handler)`. It exports requests by operation and status, durations and requests in flight, for Mux and Kemal handlers. Needs the shard [prometheus](https://github.com/threez/prometheus.cr) and Crystal >= 1.22.
+- New method `add_operation_observer` in handlers, with `OpenAPI::Server::Observer`, for other kinds of monitoring.
+
+  **Generate your handlers again** to use either of them. Handlers generated before go on to work, but report nothing. The generated code needs this version of the shard.
+
 ## [0.3.0] - 2026-12-28
 
 - **Security:** handlers no longer send the message of an unexpected exception to the client. The answer is `500` with the text `Internal Server Error`; the exception goes to the log `openapi.server`.

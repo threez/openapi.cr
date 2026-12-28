@@ -1,5 +1,5 @@
 name: openapi
-version: 0.3.0
+version: 0.4.0
 
 authors:
   - Vincent Landgraf <vincent@landgrafx.de>
@@ -17,6 +17,10 @@ dependencies:
 development_dependencies:
   mux:
     github: threez/mux.cr
+  # Only for src/openapi/prometheus.cr. Needs Crystal 1.22.
+  prometheus:
+    github: threez/prometheus.cr
+    version: ~> 0.4
   kemal:
     github: kemalcr/kemal
   ameba:

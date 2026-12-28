@@ -22,7 +22,11 @@ shards:
 
   mux:
     git: https://github.com/threez/mux.cr.git
-    version: 0.1.3
+    version: 0.2.0
+
+  prometheus:
+    git: https://github.com/threez/prometheus.cr.git
+    version: 0.4.0
 
   radix:
     git: https://github.com/luislavena/radix.git
